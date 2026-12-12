@@ -3,6 +3,7 @@ import re
 import socket
 import subprocess
 import time
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -11,7 +12,7 @@ def stamp():
     return datetime.now().astimezone().isoformat(timespec="milliseconds")
 
 
-_serial_cache = (None, '', 0, 0)
+
 
 
 def assign_serials(devices, output):
@@ -75,22 +76,63 @@ def inventory():
     return json.loads(result.stdout.decode("utf-8-sig"))
 
 
-def scan():
-    global _serial_cache
-    rows = inventory()
-    devices = {d["id"]: d for d in rows}
-    signature = sorted((d["id"], d["arrival"], d["driver_key"]) for d in rows if d["id"].upper().startswith("USB\\"))
-    changed = signature != _serial_cache[0]
-    if changed or (_serial_cache[2] < 4 and time.monotonic() >= _serial_cache[3]):
+def read_serials():
+    try:
+        native = subprocess.run([str(Path(__file__).with_name("serials.exe"))],
+                                capture_output=True, timeout=6, creationflags=subprocess.CREATE_NO_WINDOW)
+        return native.stdout.decode("utf8", "replace")
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+class SerialLookup:
+    """Never delay PnP polling on an unresponsive USB hub."""
+    def __init__(self):
+        self.lock=threading.Lock()
+        self.pending=False
+        self.signature=()
+        self.cache={}
+        self.attempt=0
+        self.next=0
+        self.generation=0
+
+    def complete(self,generation,rows):
         try:
-            native = subprocess.run([str(Path(__file__).with_name("serials.exe"))],
-                                    capture_output=True, timeout=6, creationflags=subprocess.CREATE_NO_WINDOW)
-            output = native.stdout.decode("utf8", "replace")
-        except (OSError, subprocess.TimeoutExpired):
-            output = ""
-        tries = 1 if changed else _serial_cache[2]+1
-        _serial_cache = signature, output or ("" if changed else _serial_cache[1]), tries, time.monotonic()+2**tries
-    assign_serials(devices, _serial_cache[1])
+            assign_serials(rows,read_serials())
+            with self.lock:
+                if generation==self.generation:
+                    self.cache.update({key:d["serial"] for key,d in rows.items() if d["serial"]})
+        finally:
+            with self.lock:
+                self.pending=False
+
+    def fill(self,devices):
+        sig=tuple(sorted((d["id"],d.get("arrival"),d.get("driver_key"),d.get("parent"))
+                         for d in devices.values() if d["id"].upper().startswith(("USB\\","FTDIBUS\\"))))
+        with self.lock:
+            if sig!=self.signature:
+                same={item[0] for item in set(sig)&set(self.signature)}
+                self.cache={k:v for k,v in self.cache.items() if k in same}
+                self.generation+=1
+                self.signature=sig
+                self.attempt=0
+                self.next=0
+            for key,d in devices.items():
+                d["serial"]=self.cache.get(key,"")
+            if sig and not self.pending and time.monotonic()>=self.next:
+                self.attempt+=1
+                self.next=time.monotonic()+{1:2,2:4,3:8}.get(self.attempt,60)
+                self.pending=True
+                rows={i:devices[i].copy() for i,*_ in sig}
+                threading.Thread(target=self.complete,args=(self.generation,rows),daemon=True).start()
+
+
+_lookup=SerialLookup()
+
+
+def scan():
+    devices = {d["id"]: d for d in inventory()}
+    _lookup.fill(devices)
     return devices
 
 

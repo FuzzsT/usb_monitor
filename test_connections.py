@@ -94,3 +94,25 @@ class Connections(TestCase):
             ui.open_port(dict(id="same",port="COM1",serial="xyz",status="OK",name="test"))
             port.assert_not_called()
             ui.root.after.assert_not_called()
+
+    def test_slow_descriptor_does_not_block_scan(self):
+        import engine
+        key=r"USB\VID_AAAA&PID_BBBB\1"
+        device={key:dict(id=key,driver_key="root",parent="hub")}
+        lookup=engine.SerialLookup()
+        with patch("engine.threading.Thread") as thread,patch("engine.read_serials",return_value="root\tVID_AAAA&PID_BBBB\tS123"):
+            lookup.fill(device)
+            self.assertEqual(device[key]["serial"],"")
+            args=thread.call_args.kwargs["args"]
+            lookup.complete(*args)
+            lookup.fill(device)
+            self.assertEqual(device[key]["serial"],"S123")
+            lookup.fill({})
+            lookup.complete(*args)
+            self.assertFalse(lookup.cache)
+
+    def test_tag_filters(self):
+        d=dict(virtual_hint=True,connection="USB CD/DVD • AnywhereUSB",mac="",via_usb=True)
+        for t in ("USB","USB CD/DVD","Wirtualne","AnywhereUSB"):
+            self.assertTrue(identity.has_tag(d,t))
+        self.assertFalse(identity.has_tag(d,"Z adresem MAC"))

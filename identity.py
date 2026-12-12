@@ -22,6 +22,8 @@ def describe(devices, adapters):
             mapping.setdefault(a["id"].upper(),[]).append(a)
     for d in devices.values():
         d["mac"] = d["permanent_mac"] = ""
+        d.pop("mac_source",None)
+        d.pop("interface_guid",None)
         lineage = []
         p = d
         while p and len(lineage)<24 and not any(p is q for q in lineage):
@@ -90,3 +92,12 @@ def retry_delay(attempt):
     return (600,1200,2400,4000,6000,8000)[attempt] if 0<=attempt<6 else None
 
 
+
+def has_tag(d, tag):
+    if tag=="Z adresem MAC":
+        return bool(d.get("mac"))
+    if tag=="USB":
+        return d.get("via_usb",False)
+    if tag=="Wirtualne":
+        return d.get("virtual_hint",False)
+    return tag in d.get("connection","")

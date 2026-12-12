@@ -1,10 +1,30 @@
-# USB Monitor 1.5
+# USB Monitor 1.6
 
 Polski monitor USB dla Windows 10/11 x64. Dane pozostają na komputerze.
 
 ## Start
 
 Po udanej kompilacji pobierz USB_Monitor-Windows-x64 z sekcji Artifacts w zakładce Actions, rozpakuj i uruchom USB_Monitor.exe. Alternatywnie pobierz źródła, rozpakuj ZIP i uruchom START.bat. Wersja źródłowa wymaga Python 3.11+ z Tk i launcherem py. Dla źródeł użyj Python 3.12 x64, wykonaj `py -3 -m pip install -r requirements.txt` i `build-camera.bat` (Visual Studio z C++ i Windows SDK). Wymagany jest Windows PowerShell z modułem PnpDevice.
+
+## USB Monitor 1.6
+
+### Identyfikacja i opóźniony start
+
+- Drugi filtr grupuje urządzenia według ścieżki podłączenia. „USB CD/DVD” wymaga powiązania napędu optycznego z USB. „Hub USB” korzysta m.in. z usługi koncentratora. Czytnik kart pamięci i SmartCardReader są rozróżniane. Nazwy i usługi używane do rozpoznawania czytników, wirtualizacji i AnywhereUSB są wskazówkami. Nietypowy sterownik może nie udostępniać tych danych.
+- Kolumna MAC pokazuje bieżący adres karty z Get-NetAdapter, również dla adapterów wirtualnych. Dopasowanie wymaga jednoznacznego PnP ID. Dla fizycznego rodzica USB z jednym rozpoznanym interfejsem sieciowym program pokazuje też jego MAC i identyfikator źródła w szczegółach. permanent_mac jest dostępny tylko, jeśli udostępni go sterownik. Dane odświeżane są w tle oraz po zmianach kart, zwykle w ciągu 20 s. Adresy nie są modyfikowane.
+- Wykrywanie PnP działa niezależnie od odczytu S/N. Po zmianie sprzętu moduł ponawia odczyt deskryptorów z opóźnieniem. Przy ponownym podłączeniu COM w aktywnej sesji program czeka na sterownik i ponawia otwarcie maksymalnie sześć razy. Inny znany S/N, GUID albo numer portu blokuje wznowienie. Program nie zmienia opóźnień sterowników w Windows. Przed zapisem profilu zaczekaj na uzupełnienie danych.
+
+### Auto COM
+
+1. Wybierz wiersz z numerem COM i kliknij Auto COM. Upewnij się, że urządzenie może bezpiecznie znieść otwarcie portu i zmianę parametrów. Niektóre urządzenia resetują się przy zmianach DTR/RTS. Zamknij inne terminale.
+2. Próbkowanie odbiera dane bez wysyłania zapytań. Sprawdzane są typowe prędkości od 1200 do 921600 w 8N1 i dodatkowe warianty ramek dla dwóch najwyżej ocenionych prędkości. Kryterium to czytelność tekstu. ASCII, UTF-8, UTF-16 i CP1250 są szacowane na podstawie próbki, więc wynik bywa niejednoznaczny. Urządzenie musi samo nadawać. Transmisje binarne, urządzenia działające na żądanie i wirtualne porty ignorujące baud mogą wymagać ręcznej konfiguracji.
+3. Potwierdź propozycję, aby otworzyć port i rozpocząć nową sesję. Auto COM zachowuje parametry i podgląd tekstowy RX. Nagranie przechowuje oryginalne bajty. Stop przerywa próbkowanie. Greaseweazle ma własny tryb.
+
+### Diagnostyka FIDO, Windows Hello i Digi
+
+„FIDO • Hello • Digi” sprawdza oznaczenia kolekcji HID FIDO, dostępność platformowego uwierzytelniacza WebAuthn, stan usług, liczbę czytników odcisków widzianych przez Windows Biometric Framework i ścieżkę nadrzędną wybranego urządzenia. Nie przeprowadza logowania, nie odczytuje kluczy ani wzorców biometrycznych. Profil SWD nie implementuje FIDO ani Windows Hello. Obecność HID nie rozstrzyga wersji protokołu.
+
+Porównaj raporty dla połączenia lokalnego i zdalnego. Dla [AnywhereUSB Plus](https://docs.digi.com/resources/documentation/digidocs/90002540/device/anywhereusbplus/content/reference/r_awusb_cli_list.htm) kliknij „Digi • LIST FULL” i wskaż zainstalowany awusbmanager.exe. Program sprawdza podpis Digi i wywołuje wyłącznie polecenie odczytu LIST FULL. Starsze generacje mogą nie obsługiwać tej funkcji. Sprawdź przypisanie grupy, zajętość, tryb usługi i System Messages w Managerze. Program nie modyfikuje przydziałów ani sesji Digi. Raport TXT może zawierać identyfikatory, nazwy komputerów i adresy. Przed udostępnieniem usuń te dane.
 
 ## Greaseweazle • odczyt flux
 

@@ -36,9 +36,27 @@ def description(d):
     return f"{d.get('name') or d['id']}  |  {d.get('category')}  |  {d.get('status')}  |  {d.get('service') or '—'}  |  {d.get('connection','')}"
 
 
+def fingerprint_count():
+    try:
+        api=ctypes.WinDLL("winbio.dll")
+        items, count = ctypes.c_void_p(), ctypes.c_size_t()
+        query=api.WinBioEnumBiometricUnits
+        query.argtypes=[ctypes.c_uint32,ctypes.POINTER(ctypes.c_void_p),ctypes.POINTER(ctypes.c_size_t)]
+        query.restype=ctypes.c_long
+        result=query(8,ctypes.byref(items),ctypes.byref(count))
+        if result:
+            return f"błąd 0x{result & 0xffffffff:08X}"
+        if items:
+            api.WinBioFree(items)
+        return str(count.value)
+    except (OSError,AttributeError) as error:
+        return str(error)
+
+
 def report(nodes,selected):
     lines=["DIAGNOSTYKA WINDOWS", "Platformowy uwierzytelniacz WebAuthn • "+hello(),
            "Usługa biometrii WbioSrvc • "+service("WbioSrvc"),
+           "Czytniki linii papilarnych widoczne w Windows Biometric Framework • "+fingerprint_count(),
            "Usługa Plug and Play • "+service("PlugPlay"),
            "Dostępność platformy nie potwierdza działania zewnętrznego klucza ani czytnika.",
            "", "INTERFEJSY FIDO HID • U2F / FIDO2"]

@@ -92,6 +92,10 @@ class App:
         self.classes.pack(side="left")
         self.classes.bind("<<ComboboxSelected>>",lambda _:self.render())
         self.query = tk.StringVar()
+        self.bus_filter=ttk.Combobox(filters,state="readonly",width=18,values=["Wszystkie typy","USB","USB CD/DVD","Hub USB","Czytnik kart","Wirtualne","AnywhereUSB","FIDO HID","Z adresem MAC"])
+        self.bus_filter.current(0)
+        self.bus_filter.pack(side="left",padx=3)
+        self.bus_filter.bind("<<ComboboxSelected>>",lambda _:self.render())
         ttk.Label(filters,text="Szukaj").pack(side="left",padx=5)
         ttk.Entry(filters,textvariable=self.query).pack(side="left",fill="x",expand=True)
         self.query.trace_add("write",lambda *_:self.render())
@@ -238,7 +242,10 @@ class App:
         selected = self.classes.get() if self.classes.current()!=0 else ""
         pos = self.tree.yview()
         self.tree.delete(*self.tree.get_children())
+        tag=self.bus_filter.get()
         for d in sorted(current.values(),key=lambda d:self.order[d["id"]]):
+            if tag!="Wszystkie typy" and not identity.has_tag(d,tag):
+                continue
             if matches(d,selected,self.query.get().strip(),self.issues.get()):
                 self.tree.insert("", "end", iid=d["id"], values=(d["name"] or d["id"],group(d),
                                  d["port"],d.get("serial") or "—",d.get("mac") or "—",d["status"],local_date(d["arrival"])))
@@ -406,10 +413,14 @@ class App:
                                          "Tak — zaczekaj na komunikat przed podłączeniem.\nNie — nagrywaj od razu.")
         if cycle is None:
             return
-        if self.devices.get(d["id"]) != d:
+        latest = self.devices.get(d["id"],{})
+        if not compatible(d,latest) or d.get("arrival")!=latest.get("arrival"):
             return self.note("Urządzenie zmieniło stan. Wybierz je ponownie.")
+        d = latest
         if baud:
             d = dict(d,uart=value.upper().strip())
+            if old.get("uart")==d["uart"] and compatible(old,d):
+                d["encoding"]=old.get("encoding")
             settings[d["id"]] = d
             save(DATA / "uart.json",settings)
         self.rec = Recording(SESSIONS / (filename()+".jsonl"), d, baud)
@@ -595,6 +606,8 @@ class App:
             self.worker(lambda: replay(path, stop, report, tcp, interactive, speed, com), done, done)
 
     def quit(self):
+        if self.probing:
+            self.probing[1].set()
         if self.drives.busy and self.drives.signal:
             self.drives.cancel()
             self.root.after(200,self.quit)
@@ -622,7 +635,10 @@ if __name__ == "__main__":
         try:
             import drives
             import engine
-            if not engine.inventory() or not drives.EXE.is_file():
+            hardware=engine.inventory()
+            mapped={d["id"]:d for d in hardware}
+            identity.describe(mapped,network.adapters(include_virtual=True))
+            if not diagnostics.report(mapped,None) or not hardware or not drives.EXE.is_file():
                 raise RuntimeError("Brak modułu C lub pusty skan")
             drives.drives()
             drives.printers()
