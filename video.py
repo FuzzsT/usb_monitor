@@ -1,4 +1,5 @@
 import os
+import shutil
 import queue
 import struct
 import subprocess
@@ -70,6 +71,9 @@ def record(link, path, stop, preview):
                     continue
                 if (w,h) != size:
                     frame = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
+                if count == 0 or count//FPS != target//FPS:
+                    if shutil.disk_usage(path.parent).free < 256*1024*1024:
+                        raise OSError("Pozostało mniej niż 256 MB wolnego miejsca. Przerwano nagrywanie.")
                 while count < target:
                     writer.write(frame)
                     count += 1
@@ -228,6 +232,7 @@ class Video:
                 self.app.root.destroy()
                 return
             if error:
+                self.refresh()
                 self.status.set(error)
                 self.app.note(error)
                 return
@@ -272,3 +277,26 @@ class Video:
 
     def stop(self):
         self.stop_event.set()
+
+
+def packaged_test(root):
+    """Check that the frozen app can capture, encode, display and decode locally."""
+    import tempfile
+    import pyvirtualcam
+    from types import SimpleNamespace
+    root.withdraw()
+    with tempfile.TemporaryDirectory() as directory:
+        folder = Path(directory)
+        book = ttk.Notebook(root)
+        panel = Video(SimpleNamespace(), book, folder)
+        stop = threading.Event()
+        path = folder / "self-test.avi"
+        count, _ = record("--test", path, stop, panel.preview)
+        panel.tick()
+        if count < 2 or panel.image.width() < 1:
+            raise RuntimeError("Brak obrazu")
+        samples = []
+        play(path, stop, lambda f,n: samples.append(int(f[0,0,2])), False, False)
+        if len(samples) != count or samples[-1] <= samples[0]:
+            raise RuntimeError("Błąd odczytu nagrania")
+        root.destroy()

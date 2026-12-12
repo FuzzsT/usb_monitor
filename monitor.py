@@ -394,6 +394,17 @@ class App:
 
 
 if __name__ == "__main__":
+    import sys
+    if sys.argv[1:] == ["--test-video"]:
+        try:
+            from video import packaged_test
+            packaged_test(tk.Tk())
+        except Exception:
+            import traceback
+            DATA.mkdir(parents=True, exist_ok=True)
+            (DATA / "video-test-error.txt").write_text(traceback.format_exc(), encoding="utf8")
+            sys.exit(1)
+        sys.exit(0)
     root = tk.Tk()
     App(root)
     root.mainloop()

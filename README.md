@@ -14,7 +14,7 @@ Po udanej kompilacji pobierz USB_Monitor-Windows-x64 z sekcji Artifacts w zakła
 4. Aby przekazać nagranie do innego programu, zatrzymaj odtwarzanie, zainstaluj OBS Studio z OBS Virtual Camera i pozostaw wyjście wolne. Kliknij Wyślij do OBS Virtual Camera i potwierdź. W odbiorniku wybierz OBS Virtual Camera. Inne aplikacje mogą wtedy otrzymać nagrany obraz. Stop kończy wysyłanie. To osobne źródło obrazu, bez kopiowania identyfikatora sprzętu.
 5. Pliki znajdziesz w %LOCALAPPDATA%\USB_Monitor\video. Stare sesje JSONL nie zawierają klatek. Nagrywaj tylko obraz, który masz prawo utrwalić.
 
-Moduł camera.cpp używa Media Foundation i przekazuje klatki RGB32 przez potok. Proces nadrzędny zamyka AVI niezależnie od sterownika. Testy używają syntetycznego źródła kończącego transmisję. Wymagany test z własną kamerą i OBS.
+Moduł camera.cpp używa Media Foundation i przekazuje klatki RGB32 przez potok. Proces nadrzędny zamyka AVI niezależnie od sterownika. Testy używają syntetycznego źródła kończącego transmisję. Polecenie `USB_Monitor.exe --test-video` sprawdza pakiet bez kamery i zwraca kod 0 przy powodzeniu. Przy błędzie sprawdź `%LOCALAPPDATA%\USB_Monitor\video-test-error.txt`. Test nie sprawdza sterownika konkretnej kamery ani wyjścia OBS.
 
 ## Obsługa
 

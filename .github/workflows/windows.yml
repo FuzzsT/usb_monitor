@@ -16,6 +16,14 @@ jobs:
       - run: python -m unittest -v
       - run: python -c "import engine; print(len(engine.scan()))"
       - run: python -m PyInstaller --onefile --windowed --name USB_Monitor --add-data "scan.ps1;." --add-binary "camera.exe;." --collect-all pyvirtualcam monitor.py
+      - name: Test packaged video capture and Tk preview
+        timeout-minutes: 2
+        run: |
+          $p = Start-Process -FilePath .\dist\USB_Monitor.exe -ArgumentList '--test-video' -Wait -PassThru
+          if ($p.ExitCode -ne 0) {
+            Get-Content "$env:LOCALAPPDATA\USB_Monitor\video-test-error.txt" -ErrorAction Continue
+            throw "Video test failed with exit code $($p.ExitCode)"
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: USB_Monitor-Windows-x64
