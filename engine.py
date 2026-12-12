@@ -90,10 +90,23 @@ def backup(device, folder):
     return str(folder)
 
 
+def parse_uart(value):
+    match = re.fullmatch(r"(\d{1,7})\s+([78])([NEO])([12])",value.strip().upper())
+    if not match or not 1<=int(match[1])<=4000000:
+        raise ValueError("Format UART np. 115200 8N1 lub 9600 7E2")
+    return dict(baudrate=int(match[1]),bytesize=int(match[2]),parity=match[3],stopbits=int(match[4]))
+
+
+def compatible(before, after):
+    return all(not before.get(k) or before[k] == after.get(k)
+               for k in ("id","serial","container","class_guid","port"))
+
+
 class Recording:
     def __init__(self, path, device, baud=None):
         self.file = path.open("x", encoding="utf8", buffering=1)
         self.start = time.monotonic()
+        self.device = device.copy()
         self.key = device["id"]
         self.baud = baud
         self.total = 0
@@ -195,20 +208,67 @@ def expect_command(client, expected, stop):
         client.settimeout(3)
 
 
-def replay(path, stop, report, tcp=False, interactive=False, speed=1):
+def virtual_ports():
+    script = r"""
+$ErrorActionPreference='Stop'
+Get-PnpDevice -Class Ports -PresentOnly | Where-Object {
+    $_.InstanceId -like 'COM0COM\*' -or $_.Service -eq 'com0com'
+} | ForEach-Object {
+    $k = "HKLM:\SYSTEM\CurrentControlSet\Enum\$($_.InstanceId)\Device Parameters"
+    (Get-ItemProperty -LiteralPath $k -Name PortName -ErrorAction SilentlyContinue).PortName
+}
+"""
+    result = subprocess.run(["powershell.exe","-NoProfile","-NonInteractive","-Command",script],
+                            capture_output=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
+    return [s for s in result.stdout.decode("ascii","ignore").splitlines() if re.fullmatch("COM[0-9]+",s)]
+
+
+class VirtualClient:
+    def __init__(self, port, path):
+        import serial
+        if port not in virtual_ports():
+            raise ValueError("Wymagany port z istniejącej pary com0com. Nie otwarto sprzętu.")
+        with path.open(encoding="utf8") as file:
+            head = json.loads(file.readline())
+        settings = parse_uart(head["device"].get("uart") or f"{head['baud']} 8N1")
+        self.io = serial.Serial(port, **settings, timeout=.25, write_timeout=2)
+
+    def recv(self,n):
+        data = self.io.read(n)
+        if not data:
+            raise socket.timeout()
+        return data
+
+    def sendall(self,data):
+        if self.io.write(data) != len(data):
+            raise IOError("Niepełny zapis COM")
+
+    def settimeout(self,t):
+        self.io.timeout = t
+
+    def close(self):
+        self.io.close()
+
+
+def replay(path, stop, report, tcp=False, interactive=False, speed=1, com=None):
     if speed not in (.25, .5, 1, 2, 4):
         raise ValueError("Niepoprawne tempo")
     if interactive:
         tcp = True
-    if tcp:
+    if tcp or com:
         _, _, sizes = inspect_session(path, 0)
         if not sizes["rx"]:
             raise ValueError("Brak danych RX do wysłania.")
+        if com:
+            interactive = bool(sizes["tx"])
         if interactive and not sizes["tx"]:
             raise ValueError("Brak poleceń TX. Wybierz zwykłą emulację RX.")
     with socket.socket() as server:
         client = None
-        if tcp:
+        if com:
+            client = VirtualClient(com, path)
+            report(f"Symulator COM • {com}")
+        elif tcp:
             server.bind(("127.0.0.1", 0))
             server.listen(1)
             server.settimeout(.3)

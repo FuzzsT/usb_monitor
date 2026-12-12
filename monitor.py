@@ -11,7 +11,7 @@ from pathlib import Path
 from tkinter import ttk, messagebox, simpledialog, filedialog
 import shutil
 
-from engine import Recording, command_bytes, inspect_session, backup, export_rx, changes, replay, scan, stamp
+from engine import compatible, parse_uart, Recording, command_bytes, inspect_session, backup, export_rx, changes, replay, scan, stamp
 
 DATA = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "USB_Monitor"
 SESSIONS = DATA / "sessions"
@@ -100,7 +100,7 @@ class App:
         self.speed = ttk.Combobox(more, values=("0.25","0.5","1","2","4"), width=6, state="readonly")
         self.speed.current(2)
         self.speed.pack(side="left")
-        ttk.Label(more, text="TCP • jeden klient na 127.0.0.1").pack(side="right")
+        ttk.Button(more, text="Symulator COM", command=self.com_play).pack(side="right")
         self.sessions = tk.Listbox(library, exportselection=False, font=("Consolas", 10))
         self.sessions.pack(fill="both", expand=True)
         self.sessions.bind("<Double-1>", lambda event: self.preview())
@@ -207,6 +207,8 @@ class App:
         self.details()
         for event, d in events:
             self.note(f"{event}  {d['name']}  {d['id']}")
+            if d.get("category") == "Net" and event in ("connect","reconnect","disconnect"):
+                self.panel.replug(d["id"])
             if self.rec and self.rec.key == d["id"]:
                 self.rec.write(event, device=d)
                 if event == "disconnect":
@@ -214,6 +216,9 @@ class App:
                     self.state.set("REC • podłącz ponownie do tego samego gniazda")
                 elif event in ("connect","reconnect"):
                     self.open_port(d)
+                elif self.rec.baud and self.port and not compatible(self.rec.device,d):
+                    self.drop_port()
+                    self.state.set("Zmieniono parametry urządzenia • zatrzymano COM")
                 elif self.rec.baud and not self.port and d["port"]:
                     self.open_port(d)
             try:
@@ -246,16 +251,26 @@ class App:
         if self.capture.get():
             if not re.fullmatch(r"COM[0-9]+", d["port"]):
                 return messagebox.showwarning("RX", "Wybierz interfejs z numerem COM lub wyłącz RX.")
-            baud = simpledialog.askinteger("COM • 8N1", "Prędkość w bodach. Otwarcie portu może zresetować urządzenie.",
-                                           initialvalue=115200, minvalue=1, maxvalue=4000000)
-            if not baud:
+            settings = read(DATA / "uart.json")
+            old = settings.get(d["id"],{})
+            default = old.get("uart","115200 8N1") if compatible(old,d) else "115200 8N1"
+            value = simpledialog.askstring("Parametry UART", "Bod i format, np. 115200 8N1. Otwarcie może zresetować sprzęt.", initialvalue=default)
+            if value is None:
                 return
+            try:
+                baud = parse_uart(value)["baudrate"]
+            except ValueError as exc:
+                return messagebox.showwarning("UART",str(exc))
         cycle = messagebox.askyesnocancel("Record", f"{d['name']}\nCzy chcesz odłączyć i podłączyć urządzenie?\n"
                                          "Tak — zaczekaj na komunikat przed podłączeniem.\nNie — nagrywaj od razu.")
         if cycle is None:
             return
         if self.devices.get(d["id"]) != d:
             return self.note("Urządzenie zmieniło stan. Wybierz je ponownie.")
+        if baud:
+            d = dict(d,uart=value.upper().strip())
+            settings[d["id"]] = d
+            save(DATA / "uart.json",settings)
         self.rec = Recording(SESSIONS / (filename()+".jsonl"), d, baud)
         self.note("REC  " + d["id"])
         if cycle:
@@ -271,7 +286,9 @@ class App:
                 import serial
                 if not re.fullmatch(r"COM[0-9]+", d["port"]):
                     raise ValueError("Brak portu COM")
-                self.port = serial.Serial(d["port"], self.rec.baud, timeout=0, write_timeout=.5)
+                if not compatible(self.rec.device,d):
+                    raise ValueError("Zmiana S/N, GUID lub numeru portu. Wybierz ponownie właściwe urządzenie.")
+                self.port = serial.Serial(d["port"], **parse_uart(self.rec.device["uart"]), timeout=0, write_timeout=.5)
             except Exception as exc:
                 self.state.set("REC • tylko zdarzenia, błąd COM")
                 self.note(exc)
@@ -381,7 +398,12 @@ class App:
             if dest:
                 self.worker(lambda: export_rx(path, Path(dest)), self.note, self.note)
 
-    def start_play(self, tcp=False, interactive=False):
+    def com_play(self):
+        port = simpledialog.askstring("com0com", "Podaj koniec wirtualnej pary dla symulatora, np. COM21. Program testowy otwiera drugi koniec, np. COM20.")
+        if port and re.fullmatch("COM[0-9]+", port.strip().upper()):
+            self.start_play(com=port.strip().upper())
+
+    def start_play(self, tcp=False, interactive=False, com=None):
         if path := self.session():
             speed = float(self.speed.get())
             self.play = threading.Event()
@@ -394,7 +416,7 @@ class App:
                 self.state.set("Błąd odtwarzania" if error else "Zakończono odtwarzanie")
                 if error:
                     self.note(error)
-            self.worker(lambda: replay(path, stop, report, tcp, interactive, speed), done, done)
+            self.worker(lambda: replay(path, stop, report, tcp, interactive, speed, com), done, done)
 
     def quit(self):
         if self.panel.active:

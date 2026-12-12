@@ -46,7 +46,35 @@ def connect(adapter, profile, ssid):
     if result.returncode:
         raise RuntimeError("Windows odrzucił połączenie. Sprawdź profil, SSID i uprawnienia. " +
                            result.stdout.decode("oem","replace")[:240])
-    return "Windows przyjął żądanie połączenia z " + ssid + " na " + adapter["name"]
+    for _ in range(10):
+        time.sleep(1)
+        if current_ssid(adapter["guid"]) == ssid.encode("utf8"):
+            return "Potwierdzono połączenie z " + ssid + " na " + adapter["name"]
+    return "Nie potwierdzono SSID. Sprawdź zasięg, profil Windows i uprawnienia lokalizacji."
+
+
+def current_ssid(guid):
+    # Prefix of WLAN_CONNECTION_ATTRIBUTES through wlanAssociationAttributes.dot11Ssid
+    class Connection(c.Structure):
+        _fields_ = [("state",c.c_uint32),("mode",c.c_uint32),("profile",c.c_wchar*256),
+                    ("length",c.c_uint32),("ssid",c.c_ubyte*32)]
+    wlan = c.WinDLL("wlanapi.dll")
+    handle, version = c.c_void_p(), c.c_uint32()
+    if wlan.WlanOpenHandle(2,None,c.byref(version),c.byref(handle)):
+        return None
+    data, length = c.c_void_p(), c.c_uint32()
+    try:
+        ident = (c.c_uint32*4).from_buffer_copy(uuid.UUID(guid).bytes_le)
+        if wlan.WlanQueryInterface(handle,c.byref(ident),7,None,c.byref(length),c.byref(data),None):
+            return None
+        if data and length.value>=c.sizeof(Connection):
+            info = Connection.from_address(data.value)
+            if info.state==1 and info.length<=32:
+                return bytes(info.ssid[:info.length])
+    finally:
+        if data:
+            wlan.WlanFreeMemory(data)
+        wlan.WlanCloseHandle(handle,None)
 
 
 def pcap_header(link):

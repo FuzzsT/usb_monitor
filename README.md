@@ -1,10 +1,28 @@
-# USB Monitor 1.2
+# USB Monitor 1.3
 
 Polski monitor USB dla Windows 10/11 x64. Dane pozostają na komputerze.
 
 ## Start
 
 Po udanej kompilacji pobierz USB_Monitor-Windows-x64 z sekcji Artifacts w zakładce Actions, rozpakuj i uruchom USB_Monitor.exe. Alternatywnie pobierz źródła, rozpakuj ZIP i uruchom START.bat. Wersja źródłowa wymaga Python 3.11+ z Tk i launcherem py. Dla źródeł użyj Python 3.12 x64, wykonaj `py -3 -m pip install -r requirements.txt` i `build-camera.bat` (Visual Studio z C++ i Windows SDK). Wymagany jest Windows PowerShell z modułem PnpDevice.
+
+## Identyfikacja i ekrany
+
+- S/N USB pochodzi z iSerialNumber odczytanego przez serials.exe z koncentratora. Interfejsy urządzenia złożonego mogą dziedziczyć S/N swojego urządzenia nadrzędnego. „—” oznacza brak odczytu (np. brak deskryptora, brak dostępu lub inny język deskryptora). Sprawdź również jako administrator. S/N USB może różnić się od numeru produktu na obudowie. Nie korzystamy z końcówki InstanceId jako numeru seryjnego.
+- „Zapisz profil” zachowuje m.in. klasę, ContainerId, GUID klasy, ścieżkę, port i identyfikator instancji. Kolejność w tabeli jest utrwalana wg identyfikatora. Śledzenie ostatniego jest domyślnie wyłączone. Zmiana numeru portu, zapisanego S/N lub GUID zatrzymuje automatyczne wznowienie transmisji UART. Nie ma podmiany sprzętowych identyfikatorów ani automatycznego przenumerowania portów w systemie.
+- Ustaw docelowe rozmieszczenie w Windows w trybie Rozszerz, kliknij „Sieć • PCAP • Ekrany” → „Zapisz układ ekranów”. Po powrocie tych samych ekranów wybierz „Przywróć układ” i zweryfikuj proponowane pozycje przed zatwierdzeniem. Dopasowanie po ścieżkach monitorów, przy tych samych rozdzielczościach. Zmiana gniazda lub stacji dokującej może zmienić ścieżkę. Program nie kontroluje numerów nadawanych przez Windows.
+- COM i LPT są rozpoznawane według PortName. USB z interfejsem drukarki bez LPT nie otrzyma sztucznego numeru. Dla UART ustaw np. 115200 8N1 lub 9600 7E2. Obsługiwane 7/8 bitów, N/E/O, 1/2 bity stopu. „Symulator COM” wymaga zainstalowanej pary wirtualnej com0com rozpoznanej przez PnP. Podaj koniec symulatora, a w swoim programie otwórz drugi koniec. Dla sesji z TX symulator oczekuje poleceń w zapisanej kolejności, np. PING → PONG. Bez TX odtwarza RX. Brak sterownika LPT i pełnej emulacji USB.
+
+## Karta Wi-Fi i SSID
+
+Najpierw połącz się w Windows, aby utworzyć profil. W zakładce sieci kliknij „Karty sieciowe”, wybierz kartę Wi-Fi, wpisz istniejącą nazwę profilu i SSID, zatwierdź „Zapisz i połącz przy podpięciu”. Windows obsługuje uwierzytelnienie. Program zapisuje lokalnie nazwę profilu, SSID, GUID i PnP ID. Aktywna aplikacja zleca połączenie przy zapisie, starcie i po wykryciu powrotu karty, a następnie sprawdza aktualny SSID. Windows może wymagać dostępu do lokalizacji. Podczas PCAP automatyczne przełączanie przez aplikację jest wstrzymane. Reguła nie blokuje ręcznych zmian, nie kopiuje adresacji IP i nie emuluje sieci. Dla nowego GUID lub PnP ID zapisz regułę ponownie.
+
+## PCAP z Ethernetu i USB
+
+- Sieć wymaga [Npcap](https://npcap.com/) x64. Wybierz fizyczną kartę, sprawdź GUID i kliknij „PCAP sieci”. Zapis ramek Ethernet widzianych przez host, bez trybu promiscuous. Dla Wi-Fi to ruch interfejsu po konwersji do Ethernetu. Nie jest to zapis radiowy 802.11.
+- USB wymaga [USBPcap](https://desowin.org/usbpcap/) z USBPcapCMD.exe i odpowiednich uprawnień. „Źródła USBPcap” → wybór kontrolera i adresu → „PCAP USB”. Nagrywaj tylko własny sprzęt testowy. Nie wybieraj urządzeń z danymi wrażliwymi. Po przepięciu odśwież źródła i nagraj nową sesję. Plik obejmuje transfery URB na wybranym adresie, bez gwarancji zapisania początkowej enumeracji i końcówki bufora przy Stop.
+- Jedna sesja PCAP naraz. Limit ok. 1 GiB lub 30 minut. Po „Stop PCAP” sprawdź liczbę pakietów, skrócenia oraz dla sieci zgłoszone straty. Pliki w %LOCALAPPDATA%\USB_Monitor\captures. Zapis zawiera jawne dane ruchu. Nie publikuj plików bez przeglądu. Kontrola struktury nie dowodzi kompletności sesji.
+- Do nauki na ROBE Pointe użyj wydzielonego przewodowego stanowiska i właściwego [ROBE Uploader, TB54 §6.1](https://www.robe.cz/res/downloads/tech_bulletins/TB54_ROBE_Uploader_manual_EN.pdf). Sprawdź zgodność wersji systemu wyświetlacza i konkretnej oprawy. Zacznij od rejestracji samego wykrywania urządzeń. Wybierz tę samą kartę w obu programach, rozpocznij PCAP przed wyszukiwaniem, zakończ po odpowiedzi i sprawdź w Wireshark oba kierunki ruchu oraz czas. Plik PCAP nie jest firmware. Do aktualizacji korzystaj wyłącznie z oprogramowania i procedury producenta. [Instrukcja Pointe](https://www.robe.cz/res/downloads/user_manuals/User_manual_Robin_Pointe.pdf) opisuje również ścieżkę DMX.
 
 ## Kamera • Wideo
 
@@ -18,10 +36,10 @@ Moduł camera.cpp używa Media Foundation i przekazuje klatki RGB32 przez potok.
 
 ## Obsługa
 
-1. Lista pokazuje obecne interfejsy USB o identyfikatorach rozpoczynających się od USB\VID_. Jeden sprzęt może mieć kilka wierszy. Przy starcie nagłówek korzysta z ostatniej daty zgłoszonej przez Windows. Wyłącz „Śledź ostatnie”, aby zachować zaznaczenie przy podłączeniu kolejnego urządzenia.
+1. Lista pokazuje obecne interfejsy USB o identyfikatorach rozpoczynających się od USB\VID_ oraz FTDIBUS\. Jeden sprzęt może mieć kilka wierszy. Przy starcie nagłówek korzysta z ostatniej daty zgłoszonej przez Windows. Wyłącz „Śledź ostatnie”, aby zachować zaznaczenie przy podłączeniu kolejnego urządzenia.
 2. „Zapisz profil” zapisuje JSON. „Backup driver” eksportuje pakiet OEM zaznaczonego interfejsu przez PnPUtil. Uruchom jako administrator w razie odmowy dostępu. Wbudowane sterowniki Windows nie podlegają temu eksportowi. Sprawdź pliki INF i pnputil.log w folderze drivers.
 3. „Record” → „Tak” rozpoczyna zapis zdarzeń. Bezpiecznie wysuń pamięć masową przed odłączeniem. Poczekaj na komunikat i użyj tego samego gniazda. „Nie” zaczyna bez przepinania. Nagranie śledzi dokładny identyfikator instancji. Kliknij Stop, aby zakończyć.
-4. Dla wierszy z portem COM można włączyć RX (8N1). Zamknij inne programy zajmujące port. Aplikacja otwiera go na wyłączność, co może przełączyć DTR/RTS. Odbiera dane od chwili otwarcia. Nie zapisuje transmisji innego programu ani surowych pakietów magistrali USB.
+4. Dla wierszy z portem COM można włączyć RX z ustawieniami UART. Zamknij inne programy zajmujące port. Aplikacja otwiera go na wyłączność, co może przełączyć DTR/RTS. Odbiera dane od chwili otwarcia. Nie zapisuje transmisji innego programu ani surowych pakietów magistrali USB.
 5. „Biblioteka emulacji” odtwarza oś czasu nawet po odłączeniu. Dla sesji z RX przycisk TCP uruchamia serwer na 127.0.0.1 z portem podanym w dzienniku. Pierwszy lokalny klient otrzyma strumień w tempie nagrania. Przykład klienta w Pythonie po podstawieniu portu za PORT: `import socket; s=socket.create_connection(("127.0.0.1", PORT)); print(s.makefile("rb").read())`. TCP nie zachowuje granic porcji. Tryb RX wysyła dane bez interakcji. Aplikacja nie instaluje wirtualnego USB ani wirtualnego COM. Eksport BIN łączy bajty RX bez znaczników czasu.
 
 ## Nagrywanie rozmowy i symulacja po odłączeniu

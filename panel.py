@@ -79,6 +79,14 @@ class Panel:
         self.status.set(msg)
         self.app.note(msg)
 
+    def replug(self, instance):
+        if self.rules.exists():
+            for key,rule in read(self.rules).items():
+                if rule["id"].upper()==instance.upper():
+                    self.seen.discard(key)
+                    if not self.active:
+                        self.app.root.after(1500,self.scan)
+
     def timer(self):
         if self.rules.exists() and not self.active:
             self.scan()

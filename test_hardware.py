@@ -56,3 +56,26 @@ class HardwareTests(TestCase):
             with self.assertRaises(RuntimeError):
                 network.connect(a,"lab","lab")
             call.assert_not_called()
+
+    def test_uart(self):
+        self.assertEqual(engine.parse_uart("9600 7E2"),dict(baudrate=9600,bytesize=7,parity="E",stopbits=2))
+        self.assertFalse(engine.compatible(dict(id="same",port="COM1"),dict(id="same",port="LPT1")))
+        self.assertFalse(engine.compatible(dict(serial="abc"),dict(serial="xyz")))
+        with patch("engine.virtual_ports",return_value=["COM19"]):
+            with self.assertRaises(ValueError):
+                engine.VirtualClient("COM3",None)
+
+    def test_ping_pong(self):
+        from threading import Event
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)/"test.jsonl"
+            r = engine.Recording(p, dict(id="u",uart="9600 7E2"),9600)
+            r.write("tx",hex=b"PING".hex())
+            r.receive(b"PONG")
+            r.close()
+            with patch("engine.virtual_ports",return_value=["COM19"]),patch("serial.Serial") as serial:
+                serial.return_value.read.return_value=b"PING"
+                serial.return_value.write.return_value=4
+                engine.replay(p,Event(),lambda msg:None,com="COM19")
+                serial.return_value.write.assert_called_once_with(b"PONG")
+                serial.return_value.close.assert_called_once()
