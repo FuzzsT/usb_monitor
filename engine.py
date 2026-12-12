@@ -11,7 +11,7 @@ def stamp():
     return datetime.now().astimezone().isoformat(timespec="milliseconds")
 
 
-_serial_cache = (None, {})
+_serial_cache = (None, '', 0, 0)
 
 
 def assign_serials(devices, output):
@@ -41,7 +41,7 @@ def assign_serials(devices, output):
 
 
 FIELDS = ("id name category class_label class_guid container parent driver_key location "
-          "service arrival inf version hardware_ids manufacturer enumerator port status").split()
+          "service arrival inf version hardware_ids compatible_ids manufacturer enumerator port status").split()
 
 
 def parse_inventory(output):
@@ -80,14 +80,16 @@ def scan():
     rows = inventory()
     devices = {d["id"]: d for d in rows}
     signature = sorted((d["id"], d["arrival"], d["driver_key"]) for d in rows if d["id"].upper().startswith("USB\\"))
-    if signature != _serial_cache[0]:
+    changed = signature != _serial_cache[0]
+    if changed or (_serial_cache[2] < 4 and time.monotonic() >= _serial_cache[3]):
         try:
             native = subprocess.run([str(Path(__file__).with_name("serials.exe"))],
                                     capture_output=True, timeout=6, creationflags=subprocess.CREATE_NO_WINDOW)
             output = native.stdout.decode("utf8", "replace")
         except (OSError, subprocess.TimeoutExpired):
             output = ""
-        _serial_cache = signature, output
+        tries = 1 if changed else _serial_cache[2]+1
+        _serial_cache = signature, output or ("" if changed else _serial_cache[1]), tries, time.monotonic()+2**tries
     assign_serials(devices, _serial_cache[1])
     return devices
 

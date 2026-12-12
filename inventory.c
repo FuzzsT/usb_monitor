@@ -74,6 +74,7 @@ static void emit(HDEVINFO set, SP_DEVINFO_DATA *d) {
     PUT(DriverInfPath);
     PUT(DriverVersion);
     PUT(HardwareIds);
+    PUT(CompatibleIds);
     PUT(Manufacturer);
     PUT(EnumeratorName);
     value[0]=0;

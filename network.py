@@ -8,7 +8,7 @@ import uuid
 from pathlib import Path
 
 
-def adapters():
+def adapters(include_virtual=False):
     script = r"""
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false)
@@ -20,18 +20,23 @@ $items = foreach ($a in Get-NetAdapter -Physical) {
         media=[int]$a.NdisPhysicalMedium
         status=[string]$a.Status
         mac=$a.MacAddress
+        permanent=[string]$a.PermanentAddress
+        virtual=[bool]$a.Virtual
     }
 }
 ConvertTo-Json -Compress -InputObject @($items)
 """
+    if include_virtual:
+        script = script.replace("Get-NetAdapter -Physical","Get-NetAdapter -IncludeHidden")
     proc = subprocess.run(["powershell.exe","-NoProfile","-NonInteractive","-Command",script],
                           capture_output=True, timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
     if proc.returncode:
         raise RuntimeError(proc.stderr.decode("utf8","replace")[:400])
     items = json.loads(proc.stdout.decode("utf-8-sig"))
     for item in items:
-        item["guid"] = str(uuid.UUID(item["guid"]))
-    return sorted(items, key=lambda a: a["guid"])
+        if item and item.get("guid"):
+            item["guid"] = str(uuid.UUID(item["guid"]))
+    return sorted((a for a in items if a and a.get("guid")), key=lambda a: a["guid"])
 
 
 def connect(adapter, profile, ssid):

@@ -1,4 +1,8 @@
 import json
+import autocom
+import diagnostics
+import identity
+import network
 from video import Video
 from profiles import Profiles, detect, group, matches
 from drives import Drives
@@ -32,11 +36,15 @@ def local_date(value):
 class App:
     def __init__(self, root):
         self.root = root
-        root.title("USB Monitor 1.5   /   Windows")
+        root.title("USB Monitor 1.6   /   Windows")
         root.geometry("1160x780")
         root.minsize(920, 660)
         SESSIONS.mkdir(parents=True, exist_ok=True)
         self.devices = None
+        self.nics = []
+        self.mac_busy = False
+        self.probing = None
+        self.retry_job = None
         self.rec = self.port = self.play = None
         self.messages = queue.Queue()
         self.latest = tk.StringVar(value="Szukam urządzeń Windows…")
@@ -53,6 +61,7 @@ class App:
         top = ttk.Frame(root, padding=10)
         top.pack(fill="x")
         ttk.Label(top, textvariable=self.state, font=("Segoe UI", 10, "bold")).pack(side="left")
+        ttk.Button(top,text="FIDO • Hello • Digi",command=lambda:diagnostics.show(self)).pack(side="right",padx=5)
         ttk.Button(top, text="Folder danych", command=lambda: os.startfile(DATA)).pack(side="right")
         ttk.Label(root, textvariable=self.health, padding=(12, 0)).pack(fill="x")
         book = ttk.Notebook(root)
@@ -63,7 +72,7 @@ class App:
         bar = ttk.Frame(live)
         bar.pack(fill="x", pady=(0, 8))
         for title, action in [("Backup driver", self.export_driver), ("Zapisz profil", self.profile),
-                              ("●  Record", self.record), ("■  Stop", self.stop)]:
+                              ("Auto COM", self.auto_com), ("●  Record", self.record), ("■  Stop", self.stop)]:
             ttk.Button(bar, text=title, command=action).pack(side="left", padx=3)
         ttk.Checkbutton(bar, text="COM • RX/TX", variable=self.capture).pack(side="left", padx=6)
         ttk.Checkbutton(bar, text="Śledź ostatnie", variable=self.follow).pack(side="right")
@@ -89,10 +98,10 @@ class App:
         self.issues = tk.BooleanVar()
         ttk.Checkbutton(filters,text="Błędy / bez klasy",variable=self.issues,command=self.render).pack(side="left",padx=4)
         ttk.Button(filters,text="Szczegóły", command=self.properties).pack(side="left")
-        self.tree = ttk.Treeview(live, columns=("name","type","port","serial","status","date"),
+        self.tree = ttk.Treeview(live, columns=("name","type","port","serial","mac","status","date"),
                                  show="headings", selectmode="browse", height=7)
-        for key, label, width in zip(self.tree["columns"], ["Urządzenie","Klasa","Port","S/N USB","Stan","Podłączono"],
-                                     [265, 260, 55, 110, 65, 145]):
+        for key, label, width in zip(self.tree["columns"], ["Urządzenie","Klasa","Port","S/N USB","MAC","Stan","Podłączono"],
+                                     [224, 212, 54, 100, 145, 60, 142]):
             self.tree.heading(key, text=label)
             self.tree.column(key, width=width, minwidth=45)
         scroll = ttk.Scrollbar(live, command=self.tree.yview)
@@ -127,6 +136,7 @@ class App:
         self.log = tk.Text(root, height=6, bg="#10243a", fg="#dbebfa", state="disabled", font=("Consolas", 10))
         self.log.pack(fill="x", padx=10, pady=(0,10))
         self.refresh()
+        self.root.after(500,self.read_macs)
         self.poll()
         self.pump()
         root.protocol("WM_DELETE_WINDOW", self.quit)
@@ -148,6 +158,20 @@ class App:
             else:
                 self.messages.put((ok, value))
         threading.Thread(target=run, daemon=True).start()
+
+    def read_macs(self,periodic=True):
+        if periodic:
+            self.root.after(20000,self.read_macs)
+        if self.mac_busy:
+            return
+        self.mac_busy=True
+        def done(rows):
+            self.mac_busy=False
+            self.nics=rows
+        def failed(reason):
+            self.mac_busy=False
+            self.note("Odczyt MAC • "+reason)
+        self.worker(lambda:network.adapters(include_virtual=True),done,failed)
 
     def poll(self):
         self.worker(scan, self.update, self.scan_error)
@@ -172,10 +196,11 @@ class App:
                     self.rec.write("port_error", error=str(exc))
                     self.state.set("REC • brak odczytu COM, czekam na ponowne podłączenie")
                     self.note(exc)
+                    self.retry_com(0)
                 else:
                     if data:
                         self.rec.receive(data)
-                        self.note(f"RX {len(data)} B  {data[:24].hex(' ')}")
+                        self.note(f"RX {len(data)} B  {data[:24].hex(' ')}" + autocom.preview(data,self.rec.device.get("encoding")))
                         self.update_counts()
         except Exception as exc:
             self.note(exc)
@@ -194,7 +219,7 @@ class App:
         d = self.selected()
         if d:
             self.pinned = d["id"]
-        self.detail.set(f"{d['id']}\nSterownik  {d['inf'] or '—'}    Wersja  {d['version'] or '—'}   •   ContainerId {d.get('container') or '—'}" if d else "Wybierz urządzenie")
+        self.detail.set(f"{d['id']}  •  {d.get('connection','')}\nSterownik  {d['inf'] or '—'}    Wersja  {d['version'] or '—'}   •   ContainerId {d.get('container') or '—'}" if d else "Wybierz urządzenie")
 
     def properties(self):
         d = self.selected()
@@ -216,7 +241,7 @@ class App:
         for d in sorted(current.values(),key=lambda d:self.order[d["id"]]):
             if matches(d,selected,self.query.get().strip(),self.issues.get()):
                 self.tree.insert("", "end", iid=d["id"], values=(d["name"] or d["id"],group(d),
-                                 d["port"],d.get("serial") or "—",d["status"],local_date(d["arrival"])))
+                                 d["port"],d.get("serial") or "—",d.get("mac") or "—",d["status"],local_date(d["arrival"])))
         if pos:
             self.tree.yview_moveto(pos[0])
         if target and self.tree.exists(target):
@@ -229,6 +254,7 @@ class App:
     def update(self, current):
         self.root.after(1200, self.poll)
         self.health.set(f"Widoczne {len(self.tree.get_children())} / {len(current)}   •   Ostatni odczyt {stamp()[11:19]}")
+        identity.describe(current,self.nics)
         if current == self.devices:
             return
         prev = self.devices
@@ -253,13 +279,18 @@ class App:
         self.classes["values"] = labels
         self.classes.set(previous)
         self.render(target)
+        if any(d.get("category")=="Net" and event!="change" for event,d in events):
+            self.root.after(1400,lambda:self.read_macs(False))
         for event, d in events:
             self.note(f"{event}  {d['name']}  {d['id']}")
             if d.get("category") == "Net" and event in ("connect","reconnect","disconnect"):
                 self.panel.replug(d["id"])
+            if self.probing and self.probing[0]==d["id"] and event in ("disconnect","reconnect"):
+                self.probing[1].set()
             if self.rec and self.rec.key == d["id"]:
                 self.rec.write(event, device=d)
                 if event == "disconnect":
+                    self.cancel_retry()
                     self.drop_port()
                     self.state.set("REC • podłącz ponownie do tego samego gniazda")
                 elif event in ("connect","reconnect"):
@@ -267,7 +298,7 @@ class App:
                 elif self.rec.baud and self.port and not compatible(self.rec.device,d):
                     self.drop_port()
                     self.state.set("Zmieniono parametry urządzenia • zatrzymano COM")
-                elif self.rec.baud and not self.port and d["port"]:
+                elif self.rec.baud and not self.port and d["port"] and self.retry_job:
                     self.open_port(d)
             try:
                 with (DATA / "history.jsonl").open("a", encoding="utf8") as file:
@@ -288,7 +319,52 @@ class App:
             self.worker(lambda: backup(d, DATA / "drivers" / filename()), self.note,
                         lambda err: messagebox.showerror("Backup driver", err))
 
+    def auto_com(self):
+        d = self.selected()
+        if self.rec or self.play or self.probing or self.drives.busy or self.video.busy:
+            return self.note("Zatrzymaj poprzednią sesję.")
+        if not d or not re.fullmatch("COM[0-9]+",d["port"]):
+            return self.note("Zaznacz urządzenie z portem COM.")
+        if "VID_1209&PID_4D69" in d["id"].upper() or "greaseweazle" in str(d.get("name")).lower():
+            self.drives.book.select(self.drives.page)
+            return self.drives.flux.find()
+        if not messagebox.askyesno("Auto COM",f"{d['port']} • nasłuch przez około 14 s. Urządzenie musi samo nadawać tekst. Zmiana parametrów i otwieranie portu może zresetować sprzęt. Kontynuować?",default="no"):
+            return
+        if not compatible(d,(self.devices or {}).get(d["id"],{})):
+            return self.note("Zmieniono urządzenie.")
+        cancel=threading.Event()
+        self.probing=(d["id"],cancel)
+        def progress(mode):
+            self.messages.put((self.state.set,"Auto COM • "+d["port"]+" • "+mode))
+        def error(msg):
+            self.probing=None
+            self.state.set("Auto COM • zakończono")
+            self.note(msg)
+        def done(ranked):
+            error("Auto COM • "+", ".join(f"{mode} / {enc} / {n} B / {score} pkt" for score,mode,enc,n in ranked[:4]))
+            best, mode, encoding, n = ranked[0]
+            current=(self.devices or {}).get(d["id"],{})
+            if cancel.is_set() or not compatible(d,current):
+                return self.note("Anulowano lub zmieniono urządzenie.")
+            if best<75 or n<12:
+                return self.note("Brak wiarygodnego tekstu. Użyj Record i podaj parametry ręcznie.")
+            ambiguity = len(ranked)>1 and best-ranked[1][0]<6
+            label = "Kilka ustawień daje podobny wynik." if ambiguity else "Wynik szacunkowy."
+            if not messagebox.askyesno("Auto COM",f"{d['port']} • {mode} • {encoding} • {n} B\n{label}\nOtworzyć i rozpocząć nagrywanie?",default="no"):
+                return
+            if self.rec or self.play or self.video.busy or self.drives.busy or not compatible(d,(self.devices or {}).get(d["id"],{})):
+                return self.note("Zmieniono stan urządzenia.")
+            device=dict(d,uart=mode,encoding=encoding)
+            settings=read(DATA/"uart.json")
+            settings[d["id"]]=device
+            save(DATA/"uart.json",settings)
+            self.rec=Recording(SESSIONS/(filename()+".jsonl"),device,parse_uart(mode)["baudrate"])
+            self.open_port(device)
+        self.worker(lambda:autocom.probe(d["port"],cancel,progress),done,error)
+
     def record(self):
+        if self.probing:
+            return self.note("Poczekaj na zakończenie Auto COM.")
         d = self.selected()
         if not d or self.rec or self.play:
             return messagebox.showinfo("Record", "Wybierz urządzenie i zatrzymaj poprzednią sesję.")
@@ -343,14 +419,36 @@ class App:
         else:
             self.open_port(d)
 
-    def open_port(self, d):
+    def cancel_retry(self):
+        if self.retry_job:
+            self.root.after_cancel(self.retry_job)
+            self.retry_job=None
+
+    def retry_com(self,attempt):
+        self.cancel_retry()
+        rec=self.rec
+        delay=identity.retry_delay(attempt)
+        if delay is None:
+            self.state.set("COM niedostępny • sprawdź port i sterownik")
+            return
+        def retry():
+            self.retry_job=None
+            if rec is self.rec and not self.port:
+                d=self.devices.get(rec.key)
+                if d:
+                    self.open_port(d,attempt+1)
+        self.state.set(f"COM • czekam na sterownik • próba {attempt+1}/6")
+        self.retry_job=self.root.after(delay,retry)
+
+    def open_port(self, d, attempt=0):
+        self.cancel_retry()
         self.drop_port()
         self.state.set("REC • zdarzenia • " + str(d["name"] or d["category"]))
         if self.rec.baud:
             try:
                 import serial
-                if not re.fullmatch(r"COM[0-9]+", d["port"]):
-                    raise ValueError("Brak portu COM")
+                if d.get("status")!="OK" or not re.fullmatch(r"COM[0-9]+", d["port"]):
+                    raise ValueError("Port COM nie jest gotowy")
                 if not compatible(self.rec.device,d):
                     raise ValueError("Zmiana S/N, GUID lub numeru portu. Wybierz ponownie właściwe urządzenie.")
                 self.port = serial.Serial(d["port"], **parse_uart(self.rec.device["uart"]), timeout=0, write_timeout=.5)
@@ -358,6 +456,8 @@ class App:
                 self.state.set("REC • tylko zdarzenia, błąd COM")
                 self.note(exc)
                 self.rec.write("port_error", error=str(exc))
+                if not any(self.rec.device.get(k) and d.get(k) and self.rec.device[k]!=d[k] for k in ("serial","container","class_guid","port","id")):
+                    self.retry_com(attempt)
             else:
                 self.state.set("REC • RX " + d["port"])
                 self.rec.opened = True
@@ -420,6 +520,9 @@ class App:
             port.close()
 
     def stop(self):
+        self.cancel_retry()
+        if self.probing:
+            self.probing[1].set()
         self.video.stop()
         if self.play:
             self.play.set()
@@ -454,7 +557,7 @@ class App:
 
     def session(self):
         idx = self.sessions.curselection()
-        if idx and not self.rec and not self.play and not self.video.busy:
+        if idx and not self.rec and not self.play and not self.video.busy and not self.probing:
             return self.paths[idx[0]]
         self.note("Zatrzymaj sesję i wybierz nagranie.")
 
