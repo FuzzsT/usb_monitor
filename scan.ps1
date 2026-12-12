@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-$devices = @(Get-PnpDevice -PresentOnly | Where-Object { $_.InstanceId -like 'USB\VID_*' -or $_.InstanceId -match '^(FTDIBUS|HID|BTHENUM|BTHLEDEVICE|BTH|USBSTOR|SWD\\WPDBUSENUM)\\' -or $_.Class -in @('Bluetooth','WPD','SmartCardReader','HDC','SCSIAdapter','Biometric','HIDClass','Camera','Ports','SecurityDevices') -or $_.FriendlyName -match 'ControlVault|CVault' })
+$devices = @(Get-PnpDevice -PresentOnly)
 $keys = @('DEVPKEY_Device_LastArrivalDate','DEVPKEY_Device_DriverInfPath','DEVPKEY_Device_DriverVersion','DEVPKEY_Device_BusReportedDeviceDesc','DEVPKEY_Device_ContainerId','DEVPKEY_Device_ClassGuid','DEVPKEY_Device_Parent','DEVPKEY_Device_Driver','DEVPKEY_Device_LocationPaths')
 $result = foreach ($d in $devices) {
     $p = @{}

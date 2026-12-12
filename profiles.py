@@ -10,16 +10,52 @@ from tkinter import ttk, messagebox
 HELPER = Path(__file__).with_name("device.exe")
 
 
+CLASS_NAMES = {
+    "printer":"Drukarki", "printqueue":"Kolejki wydruku", "dot4print":"Drukarki DOT4",
+    "system":"Urządzenia systemowe", "usb":"Kontrolery uniwersalnej magistrali szeregowej",
+    "usbdevice":"Urządzenia USB", "monitor":"Monitory", "display":"Karty graficzne",
+    "softwarecomponent":"Składniki oprogramowania", "firmware":"Oprogramowanie układowe",
+    "softwaredevice":"Urządzenia programowe", "biometric":"Urządzenia biometryczne",
+    "mtd":"Urządzenia technologii pamięci", "memorytechnologydriver":"Urządzenia technologii pamięci",
+    "securitydevices":"Urządzenia zabezpieczeń", "securitydevice":"Urządzenia zabezpieczeń",
+    "scsiadapter":"Kontrolery magazynu", "hdc":"Kontrolery IDE ATA/ATAPI",
+    "fdc":"Kontrolery stacji dyskietek", "floppydisk":"Stacje dyskietek",
+    "diskdrive":"Stacje dysków", "volume":"Woluminy", "volumesnapshot":"Migawki woluminów",
+    "unknown":"Inne urządzenia", "":"Inne urządzenia", "net":"Karty sieciowe",
+    "wpd":"Urządzenia przenośne", "ports":"Porty COM i LPT", "camera":"Kamery",
+    "smartcardreader":"Czytniki kart inteligentnych", "hidclass":"Urządzenia HID",
+    "bluetooth":"Bluetooth", "keyboard":"Klawiatury", "mouse":"Myszy",
+    "image":"Urządzenia do obrazowania", "sdhost":"Kontrolery hosta SD",
+    "storagevolume":"Woluminy magazynu", "ucm":"Menedżery złączy USB"
+}
+
+
+def group(d):
+    cls = str(d.get("category") or "")
+    return CLASS_NAMES.get(cls.casefold(), d.get("class_label") or cls)
+
+
+def matches(d, selected, query, errors):
+    if selected and group(d) != selected:
+        return False
+    if errors and d.get("status")=="OK" and group(d)!="Inne urządzenia":
+        return False
+    return not query or query.casefold() in " ".join(
+        [group(d),detect(d),*(str(value) for value in d.values())]).casefold()
+
+
 def detect(d):
     instance = d["id"].upper()
     bus = instance.split("\\")[0]
     cls = str(d.get("category") or "")
     text = " ".join(str(d.get(k) or "") for k in ("name","service","category","inf")).lower()
+    if cls.casefold() in CLASS_NAMES and cls.casefold() not in ("biometric","securitydevices","securitydevice","scsiadapter","hdc","ports","wpd","camera","image","hidclass","smartcardreader","bluetooth","usbdevice","usb",""):
+        return cls
     if "controlvault" in text or "cvault" in text:
         kind = "ControlVault"
     elif "smartcardreader" in text or "smart card reader" in text:
         kind = "SmartCardReader"
-    elif "ahci" in text:
+    elif "ahci" in text and cls.lower() in ("hdc","scsiadapter"):
         kind = "AHCI"
     elif "mtp" in text:
         kind = "MTP"

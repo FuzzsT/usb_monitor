@@ -40,17 +40,46 @@ def assign_serials(devices, output):
             current = by_id.get(current["parent"].upper())
 
 
-def scan():
-    global _serial_cache
+FIELDS = ("id name category class_label class_guid container parent driver_key location "
+          "service arrival inf version hardware_ids manufacturer enumerator port status").split()
+
+
+def parse_inventory(output):
+    rows = []
+    for line in output.split("\n"):
+        if not line:
+            continue
+        row = line.rstrip("\r").split("\t")
+        if len(row) != len(FIELDS) or not row[0]:
+            raise ValueError("Niepoprawna odpowiedź inventory.exe")
+        rows.append(dict(zip(FIELDS,row)))
+    if not rows:
+        raise ValueError("Pusta lista PnP. Ponawiam odczyt.")
+    return rows
+
+
+def inventory():
+    exe = Path(__file__).with_name("inventory.exe")
+    if exe.is_file():
+        result = subprocess.run([str(exe)],capture_output=True,timeout=45,
+                                creationflags=subprocess.CREATE_NO_WINDOW)
+        if result.returncode:
+            raise OSError("SetupAPI: błąd skanowania " + str(result.returncode))
+        return parse_inventory(result.stdout.decode("utf8"))
     script = Path(__file__).with_name("scan.ps1").read_text(encoding="utf-8")
     result = subprocess.run(
         ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
         capture_output=True, timeout=60, creationflags=subprocess.CREATE_NO_WINDOW)
     if result.returncode:
         raise RuntimeError(result.stderr.decode("utf8", "replace")[:500])
-    rows = json.loads(result.stdout.decode("utf-8-sig"))
+    return json.loads(result.stdout.decode("utf-8-sig"))
+
+
+def scan():
+    global _serial_cache
+    rows = inventory()
     devices = {d["id"]: d for d in rows}
-    signature = sorted((d["id"], d["arrival"], d["driver_key"]) for d in rows)
+    signature = sorted((d["id"], d["arrival"], d["driver_key"]) for d in rows if d["id"].upper().startswith("USB\\"))
     if signature != _serial_cache[0]:
         try:
             native = subprocess.run([str(Path(__file__).with_name("serials.exe"))],

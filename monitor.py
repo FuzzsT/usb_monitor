@@ -1,6 +1,7 @@
 import json
 from video import Video
-from profiles import Profiles, detect
+from profiles import Profiles, detect, group, matches
+from drives import Drives
 from panel import Panel, read, save
 import os
 import queue
@@ -31,14 +32,14 @@ def local_date(value):
 class App:
     def __init__(self, root):
         self.root = root
-        root.title("USB Monitor 1.4   /   Windows")
-        root.geometry("1080x700")
-        root.minsize(860, 570)
+        root.title("USB Monitor 1.5   /   Windows")
+        root.geometry("1160x780")
+        root.minsize(920, 660)
         SESSIONS.mkdir(parents=True, exist_ok=True)
         self.devices = None
         self.rec = self.port = self.play = None
         self.messages = queue.Queue()
-        self.latest = tk.StringVar(value="Szukam urządzeń USB…")
+        self.latest = tk.StringVar(value="Szukam urządzeń Windows…")
         self.state = tk.StringVar(value="Gotowy")
         self.health = tk.StringVar()
         self.detail = tk.StringVar()
@@ -75,10 +76,23 @@ class App:
         self.command = ttk.Entry(serial_bar)
         self.command.pack(side="left", fill="x", expand=True)
         ttk.Button(serial_bar, text="Wyślij TX…", command=self.send).pack(side="left", padx=5)
+        filters = ttk.Frame(live)
+        filters.pack(fill="x",pady=(0,5))
+        self.classes = ttk.Combobox(filters,state="readonly",width=35,values=["Wszystkie klasy"])
+        self.classes.current(0)
+        self.classes.pack(side="left")
+        self.classes.bind("<<ComboboxSelected>>",lambda _:self.render())
+        self.query = tk.StringVar()
+        ttk.Label(filters,text="Szukaj").pack(side="left",padx=5)
+        ttk.Entry(filters,textvariable=self.query).pack(side="left",fill="x",expand=True)
+        self.query.trace_add("write",lambda *_:self.render())
+        self.issues = tk.BooleanVar()
+        ttk.Checkbutton(filters,text="Błędy / bez klasy",variable=self.issues,command=self.render).pack(side="left",padx=4)
+        ttk.Button(filters,text="Szczegóły", command=self.properties).pack(side="left")
         self.tree = ttk.Treeview(live, columns=("name","type","port","serial","status","date"),
                                  show="headings", selectmode="browse", height=7)
         for key, label, width in zip(self.tree["columns"], ["Urządzenie","Klasa","Port","S/N USB","Stan","Podłączono"],
-                                     [185, 165, 65, 125, 65, 150]):
+                                     [265, 260, 55, 110, 65, 145]):
             self.tree.heading(key, text=label)
             self.tree.column(key, width=width, minwidth=45)
         scroll = ttk.Scrollbar(live, command=self.tree.yview)
@@ -86,6 +100,7 @@ class App:
         self.tree.configure(yscrollcommand=scroll.set)
         self.tree.pack(fill="both", expand=True)
         self.tree.bind("<<TreeviewSelect>>", self.details)
+        self.tree.bind("<Double-1>",lambda _:self.properties())
         ttk.Label(live, textvariable=self.detail, wraplength=800, padding=6).pack(fill="x")
         actions = ttk.Frame(library)
         actions.pack(fill="x")
@@ -108,7 +123,8 @@ class App:
         self.video = Video(self, book, DATA / "video")
         self.panel = Panel(self, book, DATA)
         self.profiles = Profiles(self,book,DATA)
-        self.log = tk.Text(root, height=9, bg="#10243a", fg="#dbebfa", state="disabled", font=("Consolas", 10))
+        self.drives = Drives(self,book,DATA)
+        self.log = tk.Text(root, height=6, bg="#10243a", fg="#dbebfa", state="disabled", font=("Consolas", 10))
         self.log.pack(fill="x", padx=10, pady=(0,10))
         self.refresh()
         self.poll()
@@ -180,9 +196,39 @@ class App:
             self.pinned = d["id"]
         self.detail.set(f"{d['id']}\nSterownik  {d['inf'] or '—'}    Wersja  {d['version'] or '—'}   •   ContainerId {d.get('container') or '—'}" if d else "Wybierz urządzenie")
 
+    def properties(self):
+        d = self.selected()
+        if not d:
+            return self.note("Wybierz urządzenie")
+        win = tk.Toplevel(self.root)
+        win.title(d["name"] or d["id"])
+        view = tk.Text(win,width=94,height=24,wrap="word",font=("Consolas",10))
+        view.pack(fill="both",expand=True)
+        view.insert("end",group(d)+"  •  "+detect(d)+"\n\n"+json.dumps(d,ensure_ascii=False,indent=2))
+        view.config(state="disabled")
+
+    def render(self,target=None):
+        current = self.devices or {}
+        target = target or self.pinned
+        selected = self.classes.get() if self.classes.current()!=0 else ""
+        pos = self.tree.yview()
+        self.tree.delete(*self.tree.get_children())
+        for d in sorted(current.values(),key=lambda d:self.order[d["id"]]):
+            if matches(d,selected,self.query.get().strip(),self.issues.get()):
+                self.tree.insert("", "end", iid=d["id"], values=(d["name"] or d["id"],group(d),
+                                 d["port"],d.get("serial") or "—",d["status"],local_date(d["arrival"])))
+        if pos:
+            self.tree.yview_moveto(pos[0])
+        if target and self.tree.exists(target):
+            self.tree.selection_set(target)
+            if self.follow.get() or self.pinned is None:
+                self.tree.see(target)
+        self.details()
+        self.health.set(f"Widoczne {len(self.tree.get_children())} / {len(current)}   •   Ostatni odczyt {stamp()[11:19]}")
+
     def update(self, current):
         self.root.after(1200, self.poll)
-        self.health.set(f"Obecne interfejsy • {len(current)}     Ostatni odczyt • {stamp()[11:19]}")
+        self.health.set(f"Widoczne {len(self.tree.get_children())} / {len(current)}   •   Ostatni odczyt {stamp()[11:19]}")
         if current == self.devices:
             return
         prev = self.devices
@@ -197,19 +243,16 @@ class App:
         target = selected["id"] if selected else self.pinned
         if recent and (prev is None or (arrived and self.follow.get())):
             target = recent["id"]
-        self.tree.delete(*self.tree.get_children())
         new_keys = sorted(set(current)-self.order.keys())
         for key in new_keys:
             self.order[key] = len(self.order)
         if new_keys:
             save(DATA / "order.json",self.order)
-        for d in sorted(ordered,key=lambda d:self.order[d["id"]]):
-            self.tree.insert("", "end", iid=d["id"], values=(d["name"] or d["id"], detect(d),
-                             d["port"], d.get("serial") or "—", d["status"], local_date(d["arrival"])))
-        if target in current:
-            self.tree.selection_set(target)
-            self.tree.see(target)
-        self.details()
+        previous = self.classes.get()
+        labels = ["Wszystkie klasy"] + sorted({group(d) for d in current.values()} | {previous})
+        self.classes["values"] = labels
+        self.classes.set(previous)
+        self.render(target)
         for event, d in events:
             self.note(f"{event}  {d['name']}  {d['id']}")
             if d.get("category") == "Net" and event in ("connect","reconnect","disconnect"):
@@ -446,6 +489,10 @@ class App:
             self.worker(lambda: replay(path, stop, report, tcp, interactive, speed, com), done, done)
 
     def quit(self):
+        if self.drives.busy and self.drives.signal:
+            self.drives.cancel()
+            self.root.after(200,self.quit)
+            return
         if self.profiles.importing:
             return self.note("Zakończ lub anuluj kopiowanie w oknie Windows.")
         if self.profiles.pending:
