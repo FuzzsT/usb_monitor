@@ -5,3 +5,6 @@ dist/
 *.jsonl
 *.bin
 .venv/
+*.obj
+*.exe
+*.avi

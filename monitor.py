@@ -1,4 +1,5 @@
 import json
+from video import Video
 import os
 import queue
 import re
@@ -28,7 +29,7 @@ def local_date(value):
 class App:
     def __init__(self, root):
         self.root = root
-        root.title("USB Monitor 1.1   /   Windows")
+        root.title("USB Monitor 1.2   /   Windows")
         root.geometry("1080x700")
         root.minsize(860, 570)
         SESSIONS.mkdir(parents=True, exist_ok=True)
@@ -100,6 +101,7 @@ class App:
         self.sessions = tk.Listbox(library, exportselection=False, font=("Consolas", 10))
         self.sessions.pack(fill="both", expand=True)
         self.sessions.bind("<Double-1>", lambda event: self.preview())
+        self.video = Video(self, book, DATA / "video")
         self.log = tk.Text(root, height=9, bg="#10243a", fg="#dbebfa", state="disabled", font=("Consolas", 10))
         self.log.pack(fill="x", padx=10, pady=(0,10))
         self.refresh()
@@ -225,6 +227,10 @@ class App:
         d = self.selected()
         if not d or self.rec or self.play:
             return messagebox.showinfo("Record", "Wybierz urządzenie i zatrzymaj poprzednią sesję.")
+        if self.video.busy:
+            return self.note("Zatrzymaj sesję wideo.")
+        if str(d.get("category")).lower() in ("camera", "image") and messagebox.askyesno("Kamera", "Przejść do nagrywania obrazu? W zakładce Kamera kliknij Nagraj obraz. Wybierz Nie dla samych zdarzeń PnP."):
+            return self.video.scan(d)
         baud = None
         if self.capture.get():
             if not re.fullmatch(r"COM[0-9]+", d["port"]):
@@ -318,6 +324,7 @@ class App:
             port.close()
 
     def stop(self):
+        self.video.stop()
         if self.play:
             self.play.set()
         if self.rec:
@@ -346,7 +353,7 @@ class App:
 
     def session(self):
         idx = self.sessions.curselection()
-        if idx and not self.rec and not self.play:
+        if idx and not self.rec and not self.play and not self.video.busy:
             return self.paths[idx[0]]
         self.note("Zatrzymaj sesję i wybierz nagranie.")
 
@@ -380,6 +387,9 @@ class App:
 
     def quit(self):
         self.stop()
+        if self.video.busy:
+            self.video.closing = True
+            return
         self.root.destroy()
 
 
