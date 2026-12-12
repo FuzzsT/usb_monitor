@@ -1,0 +1,322 @@
+import json
+import os
+import queue
+import re
+import threading
+import tkinter as tk
+from datetime import datetime
+from pathlib import Path
+from tkinter import ttk, messagebox, simpledialog, filedialog
+import shutil
+
+from engine import Recording, backup, export_rx, changes, replay, scan, stamp
+
+DATA = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "USB_Monitor"
+SESSIONS = DATA / "sessions"
+
+
+def filename():
+    return datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+
+
+def local_date(value):
+    if not value:
+        return "—"
+    return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone().strftime("%d.%m.%Y %H:%M:%S")
+
+
+class App:
+    def __init__(self, root):
+        self.root = root
+        root.title("USB Monitor   /   Windows")
+        root.geometry("1080x700")
+        root.minsize(860, 570)
+        SESSIONS.mkdir(parents=True, exist_ok=True)
+        self.devices = None
+        self.rec = self.port = self.play = None
+        self.messages = queue.Queue()
+        self.latest = tk.StringVar(value="Szukam urządzeń USB…")
+        self.state = tk.StringVar(value="Gotowy")
+        self.health = tk.StringVar()
+        self.detail = tk.StringVar()
+        self.follow = tk.BooleanVar(value=True)
+        self.capture = tk.BooleanVar()
+        ttk.Style().configure("Treeview", rowheight=27)
+        tk.Label(root, textvariable=self.latest, bg="#10243a", fg="#74e4c4",
+                 font=("Segoe UI", 14, "bold"), anchor="w", padx=16, pady=14).pack(fill="x")
+        top = ttk.Frame(root, padding=10)
+        top.pack(fill="x")
+        ttk.Label(top, textvariable=self.state, font=("Segoe UI", 10, "bold")).pack(side="left")
+        ttk.Button(top, text="Folder danych", command=lambda: os.startfile(DATA)).pack(side="right")
+        ttk.Label(root, textvariable=self.health, padding=(12, 0)).pack(fill="x")
+        book = ttk.Notebook(root)
+        book.pack(fill="both", expand=True, padx=10, pady=8)
+        live, library = ttk.Frame(book, padding=10), ttk.Frame(book, padding=10)
+        book.add(live, text="   Urządzenia USB   ")
+        book.add(library, text="   Biblioteka emulacji   ")
+        bar = ttk.Frame(live)
+        bar.pack(fill="x", pady=(0, 8))
+        for title, action in [("Backup driver", self.export_driver), ("Zapisz profil", self.profile),
+                              ("●  Record", self.record), ("■  Stop", self.stop)]:
+            ttk.Button(bar, text=title, command=action).pack(side="left", padx=3)
+        ttk.Checkbutton(bar, text="Dane RX z COM", variable=self.capture).pack(side="left", padx=6)
+        ttk.Checkbutton(bar, text="Śledź ostatnie", variable=self.follow).pack(side="right")
+        self.tree = ttk.Treeview(live, columns=("name","type","port","status","date"),
+                                 show="headings", selectmode="browse", height=7)
+        for key, label, width in zip(self.tree["columns"], ["Urządzenie","Klasa","COM","Stan","Podłączono"],
+                                     [310, 100, 65, 75, 155]):
+            self.tree.heading(key, text=label)
+            self.tree.column(key, width=width, minwidth=45)
+        scroll = ttk.Scrollbar(live, command=self.tree.yview)
+        scroll.pack(side="right", fill="y")
+        self.tree.configure(yscrollcommand=scroll.set)
+        self.tree.pack(fill="both", expand=True)
+        self.tree.bind("<<TreeviewSelect>>", self.details)
+        ttk.Label(live, textvariable=self.detail, wraplength=800, padding=6).pack(fill="x")
+        actions = ttk.Frame(library)
+        actions.pack(fill="x")
+        for label, fn in [("Odśwież", self.refresh), ("Odtwórz", self.start_play),
+                          ("Emuluj RX przez TCP", lambda: self.start_play(True)),
+                          ("Stop", self.stop), ("Eksport JSONL", self.copy), ("Zapisz RX .bin", self.binary)]:
+            ttk.Button(actions, text=label, command=fn).pack(side="left", padx=3)
+        ttk.Label(library, text="Symulacja zdarzeń w aplikacji. TCP wysyła bajty RX do jednego lokalnego klienta.",
+                  padding=6).pack(anchor="w")
+        self.sessions = tk.Listbox(library, exportselection=False, font=("Consolas", 10))
+        self.sessions.pack(fill="both", expand=True)
+        self.log = tk.Text(root, height=9, bg="#10243a", fg="#dbebfa", state="disabled", font=("Consolas", 10))
+        self.log.pack(fill="x", padx=10, pady=(0,10))
+        self.refresh()
+        self.poll()
+        self.pump()
+        root.protocol("WM_DELETE_WINDOW", self.quit)
+
+    def note(self, text):
+        self.log.config(state="normal")
+        self.log.insert("end", datetime.now().strftime("%H:%M:%S  ") + str(text) + "\n")
+        if int(self.log.index("end").split(".")[0]) > 500:
+            self.log.delete("1.0", "51.0")
+        self.log.see("end")
+        self.log.config(state="disabled")
+
+    def worker(self, fn, ok, fail):
+        def run():
+            try:
+                value = fn()
+            except Exception as exc:
+                self.messages.put((fail, str(exc)))
+            else:
+                self.messages.put((ok, value))
+        threading.Thread(target=run, daemon=True).start()
+
+    def poll(self):
+        self.worker(scan, self.update, self.scan_error)
+
+    def scan_error(self, reason):
+        self.health.set("Błąd odczytu Windows • ponawiam za 5 s")
+        self.note(reason)
+        self.root.after(5000, self.poll)
+
+    def pump(self):
+        try:
+            for _ in range(50):
+                if self.messages.empty():
+                    break
+                callback, value = self.messages.get_nowait()
+                callback(value)
+            if self.port and self.rec:
+                try:
+                    data = self.port.read(min(65536, self.port.in_waiting))
+                except Exception as exc:
+                    self.drop_port()
+                    self.rec.write("port_error", error=str(exc))
+                    self.state.set("REC • brak odczytu COM, czekam na ponowne podłączenie")
+                    self.note(exc)
+                else:
+                    if data:
+                        self.rec.receive(data)
+                        self.note(f"RX {len(data)} B  {data[:24].hex(' ')}")
+                        self.state.set(f"REC  •  {self.rec.total} B  •  {self.port.port}")
+        except Exception as exc:
+            self.note(exc)
+            self.stop()
+        finally:
+            self.root.after(40, self.pump)
+
+    def selected(self):
+        ids = self.tree.selection()
+        return (self.devices or {}).get(ids[0]) if ids else None
+
+    def details(self, *_):
+        d = self.selected()
+        self.detail.set(f"{d['id']}\nSterownik  {d['inf'] or '—'}    Wersja  {d['version'] or '—'}" if d else "Wybierz urządzenie")
+
+    def update(self, current):
+        self.root.after(1200, self.poll)
+        self.health.set(f"Obecne interfejsy USB • {len(current)}     Ostatni odczyt • {stamp()[11:19]}")
+        if current == self.devices:
+            return
+        prev = self.devices
+        selected = self.selected()
+        self.devices = current
+        events = list(changes(prev, current)) if prev is not None else []
+        ordered = sorted(current.values(), key=lambda d: d["arrival"], reverse=True)
+        arrived = [d for e,d in events if e in ("connect","reconnect")]
+        recent = arrived[-1] if arrived else (ordered[0] if ordered and ordered[0]["arrival"] else None)
+        if prev is None or arrived:
+            self.latest.set("Ostatnio podłączono   /   " + ((recent["name"] or recent["id"]) if recent else "brak daty"))
+        target = selected and selected["id"]
+        if recent and (prev is None or (arrived and self.follow.get())):
+            target = recent["id"]
+        self.tree.delete(*self.tree.get_children())
+        for d in ordered:
+            self.tree.insert("", "end", iid=d["id"], values=(d["name"] or d["id"], d["category"] or "—",
+                             d["port"], d["status"], local_date(d["arrival"])))
+        if target in current:
+            self.tree.selection_set(target)
+            self.tree.see(target)
+        self.details()
+        for event, d in events:
+            self.note(f"{event}  {d['name']}  {d['id']}")
+            if self.rec and self.rec.key == d["id"]:
+                self.rec.write(event, device=d)
+                if event == "disconnect":
+                    self.drop_port()
+                    self.state.set("REC • podłącz ponownie do tego samego gniazda")
+                elif event in ("connect","reconnect"):
+                    self.open_port(d)
+                elif self.rec.baud and not self.port and d["port"]:
+                    self.open_port(d)
+            try:
+                with (DATA / "history.jsonl").open("a", encoding="utf8") as file:
+                    file.write(json.dumps(dict(at=stamp(), event=event, device=d)) + "\n")
+            except OSError as exc:
+                self.note(exc)
+
+    def profile(self):
+        if d := self.selected():
+            path = DATA / (filename() + ".json")
+            path.write_text(json.dumps(d, indent=2, ensure_ascii=False), encoding="utf8")
+            self.note(path)
+
+    def export_driver(self):
+        if d := self.selected():
+            self.note("Eksport " + str(d["inf"]))
+            self.worker(lambda: backup(d, DATA / "drivers" / filename()), self.note,
+                        lambda err: messagebox.showerror("Backup driver", err))
+
+    def record(self):
+        d = self.selected()
+        if not d or self.rec or self.play:
+            return messagebox.showinfo("Record", "Wybierz urządzenie i zatrzymaj poprzednią sesję.")
+        baud = None
+        if self.capture.get():
+            if not re.fullmatch(r"COM[0-9]+", d["port"]):
+                return messagebox.showwarning("RX", "Wybierz interfejs z numerem COM lub wyłącz RX.")
+            baud = simpledialog.askinteger("COM • 8N1", "Prędkość w bodach. Otwarcie portu może zresetować urządzenie.",
+                                           initialvalue=115200, minvalue=1, maxvalue=4000000)
+            if not baud:
+                return
+        cycle = messagebox.askyesnocancel("Record", f"{d['name']}\nCzy chcesz odłączyć i podłączyć urządzenie?\n"
+                                         "Tak — zaczekaj na komunikat przed podłączeniem.\nNie — nagrywaj od razu.")
+        if cycle is None:
+            return
+        if self.devices.get(d["id"]) != d:
+            return self.note("Urządzenie zmieniło stan. Wybierz je ponownie.")
+        self.rec = Recording(SESSIONS / (filename()+".jsonl"), d, baud)
+        self.note("REC  " + d["id"])
+        if cycle:
+            self.state.set("REC • odłącz urządzenie po bezpiecznym wysunięciu i poczekaj")
+        else:
+            self.open_port(d)
+
+    def open_port(self, d):
+        self.drop_port()
+        self.state.set("REC • zdarzenia • " + str(d["name"] or d["category"]))
+        if self.rec.baud:
+            try:
+                import serial
+                if not re.fullmatch(r"COM[0-9]+", d["port"]):
+                    raise ValueError("Brak portu COM")
+                self.port = serial.Serial(d["port"], self.rec.baud, timeout=0)
+            except Exception as exc:
+                self.state.set("REC • tylko zdarzenia, błąd COM")
+                self.note(exc)
+                self.rec.write("port_error", error=str(exc))
+            else:
+                self.state.set("REC • RX " + d["port"])
+                self.rec.write("port_open", port=d["port"])
+
+    def drop_port(self):
+        if self.port:
+            port, self.port = self.port, None
+            port.close()
+
+    def stop(self):
+        if self.play:
+            self.play.set()
+        if self.rec:
+            rec, self.rec = self.rec, None
+            try:
+                self.drop_port()
+            finally:
+                rec.close()
+            self.refresh()
+            self.state.set(f"Zapisano sesję • RX {rec.total} B")
+            self.note(rec.file.name)
+
+    def refresh(self):
+        self.sessions.delete(0, "end")
+        self.paths = sorted(SESSIONS.glob("*.jsonl"), reverse=True)
+        for path in self.paths:
+            try:
+                with path.open(encoding="utf8") as file:
+                    head = json.loads(file.readline())
+                mode = f"COM {head['baud']}" if head['baud'] else "PnP"
+                self.sessions.insert("end", f"{path.stem}   {mode:12}   {head['device']['name']}")
+            except Exception:
+                self.sessions.insert("end", path.name + "  •  błąd nagłówka")
+        if self.paths:
+            self.sessions.selection_set(0)
+
+    def session(self):
+        idx = self.sessions.curselection()
+        if idx and not self.rec and not self.play:
+            return self.paths[idx[0]]
+        self.note("Zatrzymaj sesję i wybierz nagranie.")
+
+    def copy(self):
+        if path := self.session():
+            dest = filedialog.asksaveasfilename(initialfile=path.name, defaultextension=".jsonl")
+            if dest:
+                shutil.copyfile(path, dest)
+                self.note(dest)
+
+    def binary(self):
+        if path := self.session():
+            dest = filedialog.asksaveasfilename(initialfile=path.stem+".bin", defaultextension=".bin")
+            if dest:
+                self.worker(lambda: export_rx(path, Path(dest)), self.note, self.note)
+
+    def start_play(self, tcp=False):
+        if path := self.session():
+            self.play = threading.Event()
+            stop = self.play
+            self.state.set("Odtwarzanie • " + path.stem)
+            def report(msg):
+                self.messages.put((self.note, msg))
+            def done(error):
+                self.play = None
+                self.state.set("Zakończono odtwarzanie")
+                if error:
+                    self.note(error)
+            self.worker(lambda: replay(path, stop, report, tcp), done, done)
+
+    def quit(self):
+        self.stop()
+        self.root.destroy()
+
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    App(root)
+    root.mainloop()
