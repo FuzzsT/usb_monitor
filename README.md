@@ -1,4 +1,4 @@
-# USB Monitor 1.4
+# USB Monitor 1.5
 
 Polski monitor USB dla Windows 10/11 x64. Dane pozostają na komputerze.
 
@@ -6,7 +6,16 @@ Polski monitor USB dla Windows 10/11 x64. Dane pozostają na komputerze.
 
 Po udanej kompilacji pobierz USB_Monitor-Windows-x64 z sekcji Artifacts w zakładce Actions, rozpakuj i uruchom USB_Monitor.exe. Alternatywnie pobierz źródła, rozpakuj ZIP i uruchom START.bat. Wersja źródłowa wymaga Python 3.11+ z Tk i launcherem py. Dla źródeł użyj Python 3.12 x64, wykonaj `py -3 -m pip install -r requirements.txt` i `build-camera.bat` (Visual Studio z C++ i Windows SDK). Wymagany jest Windows PowerShell z modułem PnpDevice.
 
-## Wersja 1.4 • tryby pracy
+## Wersja 1.5 • pełna lista PnP i dyskietki
+
+- Moduł inventory.c korzysta z SetupAPI (DIGCF_ALLCLASSES i DIGCF_PRESENT). Lista zawiera obecne węzły PnP, w tym bez sterowników. Nie pokazuje historycznych, odłączonych urządzeń. Podział opiera się na klasach instalacji Windows. Magistralę, identyfikatory sprzętowe, usługę, klasę, GUID i pozostałe właściwości znajdziesz po dwukrotnym kliknięciu wiersza. Wpisy bez klasy trafiają do „Inne urządzenia”. Status CM z numerem to kod problemu Configuration Manager.
+- Wyszukiwarka obejmuje polskie grupy, oryginalne klasy i właściwości. Przykłady: FDC, FloppyDisk, MTD, SoftwareComponent, Firmware, PrintQueue, USBPRINT, SCSIAdapter i nazwę producenta. Zakładka „Dyskietki • Drukarki” → „Kolejki drukarek” odpytuje bufor wydruku na żądanie. Kolejka może być sieciowa lub wirtualna. Brak kolejki nie wyklucza wykrycia sprzętu PnP.
+- „Odśwież napędy” wyszukuje interfejsy GUID_DEVINTERFACE_FLOPPY oraz litery przypisane do obiektów systemowych FloppyN. Ta sama stacja może wystąpić pod literą i ścieżką sprzętową. Nie otwieramy dowolnych dysków fizycznych. Kontroler FDC sam w sobie nie jest nośnikiem.
+- Włóż dyskietkę, zamknij programy zapisujące na nośnik i wybierz „Geometria”. Gdy masz możliwość, zabezpiecz dyskietkę przed zapisem. „Odczytaj sektor” pokazuje HEX i ASCII od wskazanego LBA. „Utwórz IMG” czyta kolejne sektory i zapisuje pełny obraz oraz sumę SHA-256 w %LOCALAPPDATA%\USB_Monitor\images. Obraz zawiera także nieprzydzielone sektory. Dane pozostają jawne. Kopia nie blokuje równoległego zapisu przez inne procesy.
+- Napęd otwierany jest tylko do odczytu. Awaria sektora przerywa operację. Nie wstawiamy zer w miejsce błędów. Limit rozmiaru 64 MiB i czasu 5 minut na obraz. Przy odmowie dostępu sprawdź uprawnienia. Format musi być obsługiwany przez sterownik Windows. Moduł korzysta z IOCTL_DISK_GET_DRIVE_GEOMETRY i ReadFile, nie steruje silnikiem ani nie czyta surowego strumienia magnetycznego.
+- `USB_Monitor.exe --test-inventory` sprawdza pakiet, listę urządzeń, bufor wydruku i wykrywanie napędów bez odczytu nośników. Przy błędzie sprawdź inventory-test-error.txt w folderze danych.
+
+## Tryby pracy
 
 | Tryb | Dane i ograniczenia |
 |---|---|
@@ -62,7 +71,7 @@ Moduł camera.cpp używa Media Foundation i przekazuje klatki RGB32 przez potok.
 
 ## Obsługa
 
-1. Lista obejmuje urządzenia USB i wybrane klasy Windows. Jeden sprzęt może mieć kilka wierszy. Przy starcie nagłówek korzysta z ostatniej daty zgłoszonej przez Windows. Wyłącz „Śledź ostatnie”, aby zachować zaznaczenie przy podłączeniu kolejnego urządzenia.
+1. Lista obejmuje obecne urządzenia wszystkich klas PnP Windows. Jeden sprzęt może mieć kilka wierszy. Przy starcie nagłówek korzysta z ostatniej daty zgłoszonej przez Windows. Wyłącz „Śledź ostatnie”, aby zachować zaznaczenie przy podłączeniu kolejnego urządzenia.
 2. „Zapisz profil” zapisuje JSON. „Backup driver” eksportuje pakiet OEM zaznaczonego interfejsu przez PnPUtil. Uruchom jako administrator w razie odmowy dostępu. Wbudowane sterowniki Windows nie podlegają temu eksportowi. Sprawdź pliki INF i pnputil.log w folderze drivers.
 3. „Record” → „Tak” rozpoczyna zapis zdarzeń. Bezpiecznie wysuń pamięć masową przed odłączeniem. Poczekaj na komunikat i użyj tego samego gniazda. „Nie” zaczyna bez przepinania. Nagranie śledzi dokładny identyfikator instancji. Kliknij Stop, aby zakończyć.
 4. Dla wierszy z portem COM można włączyć RX z ustawieniami UART. Zamknij inne programy zajmujące port. Aplikacja otwiera go na wyłączność, co może przełączyć DTR/RTS. Odbiera dane od chwili otwarcia. Nie zapisuje transmisji innego programu ani surowych pakietów magistrali USB.

@@ -16,9 +16,11 @@ jobs:
       - run: .\device.exe --test
       - run: .\floppy.exe list
       - run: .\inventory.exe | Measure-Object
+      - run: python -m PyInstaller --onefile --console --name gw --collect-all greaseweazle gw_bridge.py
+      - run: Copy-Item dist/gw.exe gw.exe
       - run: python -m unittest -v
       - run: python -c "import engine,network; print(len(engine.scan()),len(network.adapters()))"
-      - run: python -m PyInstaller --onefile --windowed --name USB_Monitor --add-data "scan.ps1;." --add-binary "device.exe;." --add-binary "inventory.exe;." --add-binary "floppy.exe;." --add-binary "camera.exe;." --add-binary "serials.exe;." --collect-all pyvirtualcam monitor.py
+      - run: python -m PyInstaller --onefile --windowed --name USB_Monitor --add-data "scan.ps1;." --add-binary "gw.exe;." --add-binary "device.exe;." --add-binary "inventory.exe;." --add-binary "floppy.exe;." --add-binary "camera.exe;." --add-binary "serials.exe;." --collect-all pyvirtualcam monitor.py
       - name: Test packaged video capture and Tk preview
         timeout-minutes: 2
         run: |
@@ -26,6 +28,14 @@ jobs:
           if ($p.ExitCode -ne 0) {
             Get-Content "$env:LOCALAPPDATA\USB_Monitor\video-test-error.txt" -ErrorAction Continue
             throw "Video test failed with exit code $($p.ExitCode)"
+          }
+      - name: Test packaged SetupAPI, spooler and floppy enumeration
+        timeout-minutes: 2
+        run: |
+          $p = Start-Process -FilePath .\dist\USB_Monitor.exe -ArgumentList '--test-inventory' -Wait -PassThru
+          if ($p.ExitCode -ne 0) {
+            Get-Content "$env:LOCALAPPDATA\USB_Monitor\inventory-test-error.txt" -ErrorAction Continue
+            throw "Device inventory test failed with exit code $($p.ExitCode)"
           }
       - uses: actions/upload-artifact@v4
         with:

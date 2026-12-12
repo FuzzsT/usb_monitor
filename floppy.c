@@ -28,7 +28,7 @@ static int allowed(const WCHAR* requested) {
         SP_DEVICE_INTERFACE_DATA iface={sizeof(iface)};
         for(DWORD i=0;SetupDiEnumDeviceInterfaces(set,NULL,&GUID_DEVINTERFACE_FLOPPY,i,&iface);i++) {
             DWORD size=0;
-            SetupDiGetDeviceInterfaceDetailW(set,&iface,NULL,0,&size,NULL,NULL);
+            SetupDiGetDeviceInterfaceDetailW(set,&iface,NULL,0,&size,NULL);
             if(!size) continue;
             PSP_DEVICE_INTERFACE_DETAIL_DATA_W info=calloc(1,size);
             if(!info) break;

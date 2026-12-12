@@ -512,6 +512,20 @@ class App:
 
 if __name__ == "__main__":
     import sys
+    if sys.argv[1:] == ["--test-inventory"]:
+        try:
+            import drives
+            import engine
+            if not engine.inventory() or not drives.EXE.is_file():
+                raise RuntimeError("Brak modułu C lub pusty skan")
+            drives.drives()
+            drives.printers()
+        except Exception:
+            import traceback
+            DATA.mkdir(parents=True, exist_ok=True)
+            (DATA / "inventory-test-error.txt").write_text(traceback.format_exc(),encoding="utf8")
+            sys.exit(1)
+        sys.exit(0)
     if sys.argv[1:] == ["--test-video"]:
         try:
             from video import packaged_test
