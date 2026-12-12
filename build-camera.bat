@@ -9,4 +9,8 @@ if errorlevel 1 exit /b 1
 cl /std:c++17 /EHsc /O2 /MT /W4 /utf-8 serials.cpp /Fe:serials.exe
 if errorlevel 1 exit /b 1
 cl /std:c++17 /EHsc /O2 /MT /W4 /utf-8 device.cpp /Fe:device.exe
+if errorlevel 1 exit /b 1
+cl /TC /std:c17 /O2 /MT /W4 /utf-8 inventory.c /Fe:inventory.exe
+if errorlevel 1 exit /b 1
+cl /TC /std:c17 /O2 /MT /W4 /utf-8 floppy.c /Fe:floppy.exe
 exit /b %errorlevel%

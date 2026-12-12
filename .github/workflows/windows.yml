@@ -14,9 +14,11 @@ jobs:
       - run: python -m pip install -r requirements.txt pyinstaller==6.16.0
       - run: .\build-camera.bat
       - run: .\device.exe --test
+      - run: .\floppy.exe list
+      - run: .\inventory.exe | Measure-Object
       - run: python -m unittest -v
       - run: python -c "import engine,network; print(len(engine.scan()),len(network.adapters()))"
-      - run: python -m PyInstaller --onefile --windowed --name USB_Monitor --add-data "scan.ps1;." --add-binary "device.exe;." --add-binary "camera.exe;." --add-binary "serials.exe;." --collect-all pyvirtualcam monitor.py
+      - run: python -m PyInstaller --onefile --windowed --name USB_Monitor --add-data "scan.ps1;." --add-binary "device.exe;." --add-binary "inventory.exe;." --add-binary "floppy.exe;." --add-binary "camera.exe;." --add-binary "serials.exe;." --collect-all pyvirtualcam monitor.py
       - name: Test packaged video capture and Tk preview
         timeout-minutes: 2
         run: |
