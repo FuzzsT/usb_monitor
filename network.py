@@ -198,6 +198,42 @@ def usbpacket(block, data, address):
         raise ValueError("Nieoczekiwany adres USB. Zatrzymano zapis.")
 
 
+def usb_counts(data):
+    if len(data)<27:
+        raise ValueError("Krótki nagłówek USBPcap")
+    offset = struct.unpack_from("<H",data)[0]
+    declared = struct.unpack_from("<I",data,23)[0]
+    if offset < 27 or offset>len(data):
+        raise ValueError("Nieprawidłowy nagłówek USBPcap")
+    size = min(declared,len(data)-offset)
+    incoming = bool(data[21]&128)
+    if data[22] == 2 and offset>27 and data[27]==0:
+        incoming = False  # control SETUP always originates at the host
+    return (size,0) if incoming else (0,size)
+
+
+def analyze_usb(path):
+    rx = tx = packets = 0
+    with path.open("rb") as f:
+        header = f.read(24)
+        if len(header)!=24 or header[:8]!=pcap_header(249)[:8] or struct.unpack_from("<I",header,20)[0]!=249:
+            raise ValueError("Wybierz klasyczny PCAP USBPcap, typ 249.")
+        while block := f.read(16):
+            if len(block)!=16:
+                raise ValueError("Niepełny rekord")
+            size = struct.unpack_from("<I",block,8)[0]
+            if size>16777216:
+                raise ValueError("Zbyt duży rekord")
+            data = f.read(size)
+            if len(data)!=size:
+                raise ValueError("Ucięty rekord")
+            r,t = usb_counts(data)
+            rx += r
+            tx += t
+            packets += 1
+    return f"{path.name} • {packets} rekordów • RX {rx} B • TX {tx} B"
+
+
 def usbcap(item, path, stop, report):
     import threading
     hub,address,label = item
@@ -223,6 +259,7 @@ def usbcap(item, path, stop, report):
             with path.open("xb") as file:
                 file.write(header)
                 last = time.monotonic()
+                rx = tx = 0
                 report(f"USB REC • {hub} • adres {address}")
                 while not stop.is_set() and file.tell()<1024**3:
                     block = p.stdout.read(16)
@@ -235,11 +272,14 @@ def usbcap(item, path, stop, report):
                     if len(data)!=size:
                         break
                     usbpacket(block,data,address)
+                    r,t = usb_counts(data)
+                    rx += r
+                    tx += t
                     file.write(block)
                     file.write(data)
                     if time.monotonic()-last>1:
                         file.flush()
-                        report(f"USB REC • {file.tell()/1048576:.1f} MiB")
+                        report(f"USB REC • RX {rx} B • TX {tx} B • {file.tell()/1048576:.1f} MiB")
                         last = time.monotonic()
         finally:
             finished.set()
@@ -248,8 +288,8 @@ def usbcap(item, path, stop, report):
                 p.kill()
             p.wait()
     count, short = verify(path)
-    path.with_suffix(".json").write_text(json.dumps(dict(hub=hub,address=address,label=label,
+    path.with_suffix(".json").write_text(json.dumps(dict(hub=hub,address=address,label=label,rx=rx,tx=tx,
                                         packets=count,truncated=short),indent=2),encoding="utf8")
     if not count:
         raise ValueError("Pusty PCAP. Sprawdź adres i ruch USB.")
-    return f"{path.name} • {count} pakietów USB • skrócone {short}"
+    return f"{path.name} • {count} rekordów USB • RX {rx} B • TX {tx} B • skrócone {short}"

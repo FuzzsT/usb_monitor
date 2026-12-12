@@ -109,12 +109,17 @@ class Recording:
         self.device = device.copy()
         self.key = device["id"]
         self.baud = baud
-        self.total = 0
+        self.total = self.sent = 0
+        self.opened = False
         self.write("start", device=device, baud=baud)
 
     def write(self, event, **info):
         row = dict(event=event, at=stamp(), ms=int((time.monotonic()-self.start)*1000), **info)
         self.file.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+    def transmit(self, data):
+        self.write("tx", hex=data.hex())
+        self.sent += len(data)
 
     def receive(self, data):
         self.write("rx", hex=data.hex())
@@ -122,7 +127,7 @@ class Recording:
 
     def close(self):
         try:
-            self.write("stop", size=self.total)
+            self.write("stop", size=self.total, tx=self.sent)
         finally:
             self.file.close()
 
@@ -162,7 +167,7 @@ def inspect_session(path, limit=500):
     preview = []
     sizes = {"tx": 0, "rx": 0}
     count = last = 0
-    complete = False
+    complete = opened = serial = False
     for item in rows(path):
         if item["ms"] < last:
             raise ValueError("Niespójna oś czasu")
@@ -172,6 +177,9 @@ def inspect_session(path, limit=500):
             if event != "start":
                 raise ValueError("Brak początku nagrania")
             device = item["device"]["id"]
+            serial = bool(item.get("baud"))
+        if event == "port_open":
+            opened = True
         if event in sizes:
             sizes[event] += len(bytes.fromhex(item["hex"]))
         if count < limit:
@@ -183,7 +191,12 @@ def inspect_session(path, limit=500):
     if count > limit:
         preview.append(f"… Pominięto {count-limit} wpisów w podglądzie.")
     status = "zakończono" if complete else "brak końca sesji"
-    summary = f"{device}\n{last/1000:.3f} s   •   RX {sizes['rx']} B   •   TX {sizes['tx']} B   •   {count} wpisów   •   {status}"
+    traffic = f"RX {sizes['rx']} B   •   TX {sizes['tx']} B"
+    if not any(sizes.values()) and not opened:
+        traffic = "COM nie został otwarty" if serial else "PnP • wyłącznie zdarzenia"
+    elif not any(sizes.values()):
+        traffic = "COM otwarty • brak transmisji"
+    summary = f"{device}\n{last/1000:.3f} s   •   {traffic}   •   {count} wpisów   •   {status}"
     return summary, "\n".join(preview), sizes
 
 

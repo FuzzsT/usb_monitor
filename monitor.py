@@ -1,5 +1,6 @@
 import json
 from video import Video
+from profiles import Profiles, detect
 from panel import Panel, read, save
 import os
 import queue
@@ -30,7 +31,7 @@ def local_date(value):
 class App:
     def __init__(self, root):
         self.root = root
-        root.title("USB Monitor 1.3   /   Windows")
+        root.title("USB Monitor 1.4   /   Windows")
         root.geometry("1080x700")
         root.minsize(860, 570)
         SESSIONS.mkdir(parents=True, exist_ok=True)
@@ -56,7 +57,7 @@ class App:
         book = ttk.Notebook(root)
         book.pack(fill="both", expand=True, padx=10, pady=8)
         live, library = ttk.Frame(book, padding=10), ttk.Frame(book, padding=10)
-        book.add(live, text="   Urządzenia USB   ")
+        book.add(live, text="   Urządzenia   ")
         book.add(library, text="   Biblioteka emulacji   ")
         bar = ttk.Frame(live)
         bar.pack(fill="x", pady=(0, 8))
@@ -77,7 +78,7 @@ class App:
         self.tree = ttk.Treeview(live, columns=("name","type","port","serial","status","date"),
                                  show="headings", selectmode="browse", height=7)
         for key, label, width in zip(self.tree["columns"], ["Urządzenie","Klasa","Port","S/N USB","Stan","Podłączono"],
-                                     [230, 85, 65, 130, 65, 150]):
+                                     [185, 165, 65, 125, 65, 150]):
             self.tree.heading(key, text=label)
             self.tree.column(key, width=width, minwidth=45)
         scroll = ttk.Scrollbar(live, command=self.tree.yview)
@@ -106,6 +107,7 @@ class App:
         self.sessions.bind("<Double-1>", lambda event: self.preview())
         self.video = Video(self, book, DATA / "video")
         self.panel = Panel(self, book, DATA)
+        self.profiles = Profiles(self,book,DATA)
         self.log = tk.Text(root, height=9, bg="#10243a", fg="#dbebfa", state="disabled", font=("Consolas", 10))
         self.log.pack(fill="x", padx=10, pady=(0,10))
         self.refresh()
@@ -158,12 +160,15 @@ class App:
                     if data:
                         self.rec.receive(data)
                         self.note(f"RX {len(data)} B  {data[:24].hex(' ')}")
-                        self.state.set(f"REC  •  {self.rec.total} B  •  {self.port.port}")
+                        self.update_counts()
         except Exception as exc:
             self.note(exc)
             self.stop()
         finally:
             self.root.after(40, self.pump)
+
+    def update_counts(self):
+        self.state.set(f"REC • {self.port.port} • RX {self.rec.total} B • TX {self.rec.sent} B")
 
     def selected(self):
         ids = self.tree.selection()
@@ -177,7 +182,7 @@ class App:
 
     def update(self, current):
         self.root.after(1200, self.poll)
-        self.health.set(f"Obecne interfejsy USB • {len(current)}     Ostatni odczyt • {stamp()[11:19]}")
+        self.health.set(f"Obecne interfejsy • {len(current)}     Ostatni odczyt • {stamp()[11:19]}")
         if current == self.devices:
             return
         prev = self.devices
@@ -199,7 +204,7 @@ class App:
         if new_keys:
             save(DATA / "order.json",self.order)
         for d in sorted(ordered,key=lambda d:self.order[d["id"]]):
-            self.tree.insert("", "end", iid=d["id"], values=(d["name"] or d["id"], d["category"] or "—",
+            self.tree.insert("", "end", iid=d["id"], values=(d["name"] or d["id"], detect(d),
                              d["port"], d.get("serial") or "—", d["status"], local_date(d["arrival"])))
         if target in current:
             self.tree.selection_set(target)
@@ -231,6 +236,7 @@ class App:
         if d := self.selected():
             path = DATA / (filename() + ".json")
             path.write_text(json.dumps(d, indent=2, ensure_ascii=False), encoding="utf8")
+            self.profiles.refresh()
             self.note(path)
 
     def export_driver(self):
@@ -245,10 +251,17 @@ class App:
             return messagebox.showinfo("Record", "Wybierz urządzenie i zatrzymaj poprzednią sesję.")
         if self.video.busy:
             return self.note("Zatrzymaj sesję wideo.")
+        if detect(d).split(" / ")[-1] in ("MTP","WPD") and messagebox.askyesno("MTP", "Skopiować wybrane pliki telefonu do biblioteki offline? Nie oznacza zapis samych zdarzeń PnP."):
+            return self.profiles.copy()
         if str(d.get("category")).lower() in ("camera", "image") and messagebox.askyesno("Kamera", "Przejść do nagrywania obrazu? W zakładce Kamera kliknij Nagraj obraz. Wybierz Nie dla samych zdarzeń PnP."):
             return self.video.scan(d)
         baud = None
-        if self.capture.get():
+        use_com = self.capture.get()
+        if not use_com and re.fullmatch(r"COM[0-9]+", d["port"]):
+            use_com = messagebox.askyesnocancel("COM", f"Otworzyć {d['port']} i rejestrować dane? Opcja Nie zapisze tylko zdarzenia.")
+            if use_com is None:
+                return
+        if use_com:
             if not re.fullmatch(r"COM[0-9]+", d["port"]):
                 return messagebox.showwarning("RX", "Wybierz interfejs z numerem COM lub wyłącz RX.")
             settings = read(DATA / "uart.json")
@@ -295,6 +308,7 @@ class App:
                 self.rec.write("port_error", error=str(exc))
             else:
                 self.state.set("REC • RX " + d["port"])
+                self.rec.opened = True
                 self.rec.write("port_open", port=d["port"])
 
     def send(self):
@@ -318,7 +332,8 @@ class App:
             sent = port.write(data)
             if sent != len(data):
                 raise IOError(f"Niepełna transmisja TX ({sent} B)")
-            rec.write("tx", hex=data.hex())
+            rec.transmit(data)
+            self.update_counts()
             self.note(f"TX {sent} B  {data[:24].hex(' ')}")
         except Exception as exc:
             self.note(f"Błąd TX • {exc}. Sprawdź stan urządzenia.")
@@ -362,7 +377,12 @@ class App:
             finally:
                 rec.close()
             self.refresh()
-            self.state.set(f"Zapisano sesję • RX {rec.total} B")
+            if not rec.baud:
+                self.state.set("Zapisano zdarzenia PnP • bez pomiaru transmisji")
+            elif not rec.opened:
+                self.state.set("Zapisano zdarzenia • port nie został otwarty")
+            else:
+                self.state.set(f"Zapisano COM • RX {rec.total} B • TX {rec.sent} B")
             self.note(rec.file.name)
 
     def refresh(self):
@@ -419,6 +439,12 @@ class App:
             self.worker(lambda: replay(path, stop, report, tcp, interactive, speed, com), done, done)
 
     def quit(self):
+        if self.profiles.importing:
+            return self.note("Zakończ lub anuluj kopiowanie w oknie Windows.")
+        if self.profiles.pending:
+            self.root.after(200,self.quit)
+            return
+        self.profiles.detach()
         if self.panel.active:
             self.panel.stop()
             self.root.after(200,self.quit)

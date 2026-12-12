@@ -3,7 +3,7 @@ import os
 import threading
 import tkinter as tk
 from datetime import datetime
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog
 
 import network
 import screens
@@ -66,6 +66,7 @@ class Panel:
         button(bar,"● PCAP USB",lambda:self.start(True))
         bar = row()
         button(bar,"■ Stop PCAP",self.stop)
+        button(bar,"RX/TX pliku USB",self.analyze)
         button(bar,"Folder PCAP",lambda:os.startfile(self.folder))
         ttk.Label(bar,text="Limit sesji 30 min lub 1 GiB • tylko własne urządzenia").pack(side="left",padx=8)
         bar = row()
@@ -162,6 +163,12 @@ class Panel:
             save(self.rules,rules)
             self.select()
             self.notify("Usunięto regułę aplikacji. Profil Windows pozostaje.")
+
+    def analyze(self):
+        from pathlib import Path
+        name = filedialog.askopenfilename(initialdir=self.folder,filetypes=[("USBPcap","*.pcap *.cap")])
+        if name:
+            self.app.worker(lambda:network.analyze_usb(Path(name)),self.notify,self.notify)
 
     def find_usb(self):
         def done(items):
