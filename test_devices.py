@@ -56,3 +56,22 @@ class DeviceTests(TestCase):
             output = camera.return_value.__enter__.return_value
             self.assertGreater(output.send.call_count,1)
             self.assertTrue(any("REPLAY" in m for m in messages))
+
+    def test_ui_send_receive(self):
+        from unittest.mock import Mock
+        import monitor
+        with tempfile.TemporaryDirectory() as folder, patch("monitor.messagebox.askyesno",return_value=True):
+            ui = monitor.App.__new__(monitor.App)
+            ui.state = Mock()
+            ui.note = Mock()
+            ui.command = Mock()
+            ui.format = Mock()
+            ui.command.get.return_value = "PING"
+            ui.format.get.return_value = "UTF-8"
+            ui.port = Mock(port="COM10",in_waiting=2)
+            ui.port.read.return_value = b"OK"
+            ui.port.write.return_value = 4
+            ui.rec = engine.Recording(Path(folder)/"rec.jsonl",dict(id="test"),115200)
+            ui.send()
+            ui.rec.close()
+            self.assertIn("RX 2 B • TX 4 B", ui.state.set.call_args.args[0])

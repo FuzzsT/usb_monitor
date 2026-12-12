@@ -1,5 +1,5 @@
-#define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <shellapi.h>
 #include <swdevice.h>
 #include <shobjidl.h>
 #include <shlobj.h>
@@ -68,7 +68,7 @@ static void importFiles(const wchar_t* destination) {
     ComPtr<IFileOperation> op;
     check(CoCreateInstance(CLSID_FileOperation,nullptr,CLSCTX_INPROC_SERVER,
                            IID_PPV_ARGS(op.GetAddressOf())));
-    check(op->SetOperationFlags(FOF_RENAMEONCOLLISION | FOFX_EARLYFAIL | FOF_NOERRORUI));
+    check(op->SetOperationFlags(FOF_RENAMEONCOLLISION));
     const auto hr = op->CopyItems(items.Get(),dir.Get());
     check(hr);
     check(op->PerformOperations());

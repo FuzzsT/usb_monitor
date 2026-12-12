@@ -1,10 +1,36 @@
-# USB Monitor 1.3
+# USB Monitor 1.4
 
 Polski monitor USB dla Windows 10/11 x64. Dane pozostają na komputerze.
 
 ## Start
 
 Po udanej kompilacji pobierz USB_Monitor-Windows-x64 z sekcji Artifacts w zakładce Actions, rozpakuj i uruchom USB_Monitor.exe. Alternatywnie pobierz źródła, rozpakuj ZIP i uruchom START.bat. Wersja źródłowa wymaga Python 3.11+ z Tk i launcherem py. Dla źródeł użyj Python 3.12 x64, wykonaj `py -3 -m pip install -r requirements.txt` i `build-camera.bat` (Visual Studio z C++ i Windows SDK). Wymagany jest Windows PowerShell z modułem PnpDevice.
+
+## Wersja 1.4 • tryby pracy
+
+| Tryb | Dane i ograniczenia |
+|---|---|
+| Record → PnP | Zapis obecności i zmian. Brak pomiaru bajtów. |
+| Record → COM | RX to dane odczytane z portu, TX to bajty wysłane przez ten program. Port jest otwierany na wyłączność. Zapis innej aplikacji nie pojawi się jako TX. |
+| PCAP USB | RX to dane IN, TX to OUT z punktu widzenia hosta, w tym SETUP w transferach kontrolnych. Liczone są zachowane dane transferów bez nagłówków USBPcap. |
+| RX/TX pliku USB | Ponowna analiza klasycznego PCAP little-endian z typem 249, również ze starszej wersji. Brak obsługi PCAPNG i JSONL w tej funkcji. |
+| Kamera | Plik AVI i opcjonalnie OBS Virtual Camera. |
+| MTP | Import wybranych plików przez okno powłoki Windows, lokalna biblioteka offline. |
+| Profil SWD | Wpis programowy w PnP z nazwą profilu. Odrębna tożsamość SWD, bez obsługi poleceń oryginału. |
+
+### Urządzenia Windows
+
+Lista uwzględnia m.in. interfejsy USB, HID, Bluetooth, nośniki, kontrolery HDC/SCSI, AHCI, urządzenia przenośne, biometrię i czytniki kart. Nazwa i klasa pochodzą z PnP. Dodatkowe rozpoznanie MTP, ControlVault i AHCI opiera się na usłudze, klasie, nazwie i INF. Urządzenie złożone może zajmować wiele wierszy. Samo wykrycie klasy nie zapewnia jej emulacji.
+
+Aby przetestować zdarzenia programowe, uruchom program jako administrator, wybierz „Zapisz profil”, odłącz urządzenie i po zniknięciu wiersza przejdź do „Profile Windows • MTP”. Wybierz profil i „Podłącz profil SWD”. Sprawdź kategorię urządzeń programowych w Menedżerze urządzeń. Windows decyduje o wyświetlanej etykiecie. „Odłącz SWD”, powrót źródłowej instancji lub zamknięcie programu zwalnia wpis. Nie są kopiowane sprzętowe VID/PID, GUID, klucze ani sterowniki. Nie można w ten sposób zastąpić dysku, urządzenia uwierzytelniającego, kontrolera ani telefonu.
+
+### Import MTP
+
+Odblokuj telefon i wybierz przesyłanie plików. Kliknij „Import plików MTP”, wejdź do urządzenia w „Ten komputer” i wybierz pliki. Okno pozwala również wybrać pliki lokalne. Zaczekaj na podsumowanie przed odłączeniem. „Pliki offline” otwiera %LOCALAPPDATA%\USB_Monitor\MTP. Jest to kopia wybranych danych. Program nie montuje urządzenia WPD i nie synchronizuje zmian z telefonem. Jeśli powłoka nie obsługuje danego telefonu, nie będzie on dostępny w oknie.
+
+### Kamera z przełączeniem na nagranie
+
+Wybierz fizyczną kamerę. Włącz „OBS na żywo”, „Powtórz po odłączeniu” i ewentualnie „Pętla” przed kliknięciem „Nagraj obraz”. Po potwierdzeniu program wysyła do OBS Virtual Camera obraz 1280×720 z zachowaniem proporcji. Po utracie sygnału utrzymuje otwarte wyjście, a po zamknięciu AVI odtwarza je od początku. Możliwa jest pauza na ostatniej klatce. „Stop” kończy nadawanie. Brak OBS lub zajęte wyjście powoduje komunikat i kontynuację zapisu lokalnego. Sprawdź dziennik i nazwę źródła w odbiorniku.
 
 ## Identyfikacja i ekrany
 
@@ -36,7 +62,7 @@ Moduł camera.cpp używa Media Foundation i przekazuje klatki RGB32 przez potok.
 
 ## Obsługa
 
-1. Lista pokazuje obecne interfejsy USB o identyfikatorach rozpoczynających się od USB\VID_ oraz FTDIBUS\. Jeden sprzęt może mieć kilka wierszy. Przy starcie nagłówek korzysta z ostatniej daty zgłoszonej przez Windows. Wyłącz „Śledź ostatnie”, aby zachować zaznaczenie przy podłączeniu kolejnego urządzenia.
+1. Lista obejmuje urządzenia USB i wybrane klasy Windows. Jeden sprzęt może mieć kilka wierszy. Przy starcie nagłówek korzysta z ostatniej daty zgłoszonej przez Windows. Wyłącz „Śledź ostatnie”, aby zachować zaznaczenie przy podłączeniu kolejnego urządzenia.
 2. „Zapisz profil” zapisuje JSON. „Backup driver” eksportuje pakiet OEM zaznaczonego interfejsu przez PnPUtil. Uruchom jako administrator w razie odmowy dostępu. Wbudowane sterowniki Windows nie podlegają temu eksportowi. Sprawdź pliki INF i pnputil.log w folderze drivers.
 3. „Record” → „Tak” rozpoczyna zapis zdarzeń. Bezpiecznie wysuń pamięć masową przed odłączeniem. Poczekaj na komunikat i użyj tego samego gniazda. „Nie” zaczyna bez przepinania. Nagranie śledzi dokładny identyfikator instancji. Kliknij Stop, aby zakończyć.
 4. Dla wierszy z portem COM można włączyć RX z ustawieniami UART. Zamknij inne programy zajmujące port. Aplikacja otwiera go na wyłączność, co może przełączyć DTR/RTS. Odbiera dane od chwili otwarcia. Nie zapisuje transmisji innego programu ani surowych pakietów magistrali USB.

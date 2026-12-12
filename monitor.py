@@ -251,7 +251,7 @@ class App:
             return messagebox.showinfo("Record", "Wybierz urządzenie i zatrzymaj poprzednią sesję.")
         if self.video.busy:
             return self.note("Zatrzymaj sesję wideo.")
-        if detect(d).split(" / ")[-1] in ("MTP","WPD") and messagebox.askyesno("MTP", "Skopiować wybrane pliki telefonu do biblioteki offline? Nie oznacza zapis samych zdarzeń PnP."):
+        if detect(d).split(" / ")[-1] in ("MTP","WPD") and messagebox.askyesno("MTP", "Skopiować wybrane pliki telefonu do biblioteki offline? Opcja „Nie” zapisuje tylko zdarzenia PnP."):
             return self.profiles.copy()
         if str(d.get("category")).lower() in ("camera", "image") and messagebox.askyesno("Kamera", "Przejść do nagrywania obrazu? W zakładce Kamera kliknij Nagraj obraz. Wybierz Nie dla samych zdarzeń PnP."):
             return self.video.scan(d)
@@ -261,6 +261,12 @@ class App:
             use_com = messagebox.askyesnocancel("COM", f"Otworzyć {d['port']} i rejestrować dane? Opcja Nie zapisze tylko zdarzenia.")
             if use_com is None:
                 return
+        if not use_com and d["id"].upper().startswith("USB\\") and not d.get("port") and detect(d).split(" / ")[-1] not in ("HID","ControlVault","SmartCardReader","Camera","Image","WPD","MTP","Biometric","SecurityDevices"):
+            choose = messagebox.askyesnocancel("Źródło danych", "Przejść do USBPcap, żeby mierzyć RX/TX? Wybierz kontroler i adres, a następnie PCAP USB. Opcja Nie to tylko historia PnP.")
+            if choose is None:
+                return
+            if choose:
+                return self.panel.find_usb()
         if use_com:
             if not re.fullmatch(r"COM[0-9]+", d["port"]):
                 return messagebox.showwarning("RX", "Wybierz interfejs z numerem COM lub wyłącz RX.")
@@ -330,9 +336,10 @@ class App:
             if pending:
                 rec.receive(port.read(pending))
             sent = port.write(data)
+            if sent:
+                rec.transmit(data[:sent])
             if sent != len(data):
                 raise IOError(f"Niepełna transmisja TX ({sent} B)")
-            rec.transmit(data)
             self.update_counts()
             self.note(f"TX {sent} B  {data[:24].hex(' ')}")
         except Exception as exc:

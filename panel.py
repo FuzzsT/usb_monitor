@@ -31,7 +31,8 @@ class Panel:
         self.nics, self.usb = [], []
         self.pending = self.active = False
         self.seen = set()
-        page = ttk.Frame(book, padding=8)
+        self.book = book
+        self.page = page = ttk.Frame(book, padding=8)
         book.add(page, text="   Sieć • PCAP • Ekrany   ")
         self.status = tk.StringVar(value="Odśwież listę i wybierz interfejs do nagrania.")
         def row():
@@ -171,6 +172,11 @@ class Panel:
             self.app.worker(lambda:network.analyze_usb(Path(name)),self.notify,self.notify)
 
     def find_usb(self):
+        self.book.select(self.page)
+        self.device.set('')
+        self.device['values'] = ()
+        self.usb = []
+        self.status.set('Wyszukiwanie adresów USBPcap…')
         def done(items):
             self.usb = items
             self.device.set("")
