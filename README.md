@@ -1,4 +1,4 @@
-# usb_monitor
+# USB Monitor 1.1
 
 Polski monitor USB dla Windows 10/11 x64. Dane pozostają na komputerze.
 
@@ -12,7 +12,23 @@ Po udanej kompilacji pobierz USB_Monitor-Windows-x64 z sekcji Artifacts w zakła
 2. „Zapisz profil” zapisuje JSON. „Backup driver” eksportuje pakiet OEM zaznaczonego interfejsu przez PnPUtil. Uruchom jako administrator w razie odmowy dostępu. Wbudowane sterowniki Windows nie podlegają temu eksportowi. Sprawdź pliki INF i pnputil.log w folderze drivers.
 3. „Record” → „Tak” rozpoczyna zapis zdarzeń. Bezpiecznie wysuń pamięć masową przed odłączeniem. Poczekaj na komunikat i użyj tego samego gniazda. „Nie” zaczyna bez przepinania. Nagranie śledzi dokładny identyfikator instancji. Kliknij Stop, aby zakończyć.
 4. Dla wierszy z portem COM można włączyć RX (8N1). Zamknij inne programy zajmujące port. Aplikacja otwiera go na wyłączność, co może przełączyć DTR/RTS. Odbiera dane od chwili otwarcia. Nie zapisuje transmisji innego programu ani surowych pakietów magistrali USB.
-5. „Biblioteka emulacji” odtwarza oś czasu nawet po odłączeniu. Dla sesji z RX przycisk TCP uruchamia serwer na 127.0.0.1 z portem podanym w dzienniku. Pierwszy lokalny klient otrzyma strumień w tempie nagrania. Przykład klienta w Pythonie po podstawieniu portu za PORT: `import socket; s=socket.create_connection(("127.0.0.1", PORT)); print(s.makefile("rb").read())`. TCP nie zachowuje granic porcji. Brak odpowiedzi na polecenia klienta, wirtualnego USB i wirtualnego COM. Eksport BIN łączy bajty RX bez znaczników czasu.
+5. „Biblioteka emulacji” odtwarza oś czasu nawet po odłączeniu. Dla sesji z RX przycisk TCP uruchamia serwer na 127.0.0.1 z portem podanym w dzienniku. Pierwszy lokalny klient otrzyma strumień w tempie nagrania. Przykład klienta w Pythonie po podstawieniu portu za PORT: `import socket; s=socket.create_connection(("127.0.0.1", PORT)); print(s.makefile("rb").read())`. TCP nie zachowuje granic porcji. Tryb RX wysyła dane bez interakcji. Aplikacja nie instaluje wirtualnego USB ani wirtualnego COM. Eksport BIN łączy bajty RX bez znaczników czasu.
+
+## Nagrywanie rozmowy i symulacja po odłączeniu
+
+1. Zaznacz interfejs z numerem COM, zaznacz „COM • RX/TX” i kliknij Record. Podaj prędkość. Zaczekaj na komunikat REC z numerem portu.
+2. Wpisz udokumentowane polecenie swojego urządzenia w HEX, UTF-8 lub UTF-8 z końcówką CRLF. „Wyślij TX…” wymaga potwierdzenia portu i danych. Wysłanie polecenia może zmienić stan urządzenia. Monitor zapisuje wyłącznie własne TX. Nie ponawia transmisji automatycznie.
+3. Zaczekaj na odpowiedź i powtórz kolejne polecenia. Zatrzymaj sesję. Po odłączeniu otwórz bibliotekę i kliknij nagranie dwukrotnie. Podgląd pokazuje do 500 zdarzeń i po 32 bajty każdego bloku, statystyki obejmują całą sesję. Pełny zapis pozostaje w JSONL.
+4. Wybierz „Symulator poleceń TCP” i połącz program testowy z adresem wyświetlonym w dzienniku. Symulator odtwarza początkowe RX, czeka na dokładne bajty kolejnego TX i wysyła następujące po nim bloki RX z zachowaniem odstępów od polecenia. Tempo 0,25–4× skaluje opóźnienia odtwarzania. Stop przerywa oczekiwanie. Niezgodność zamyka sesję. Tryb działa tylko dla nagrań z TX i RX, zachowuje kolejność i nie oblicza nowych odpowiedzi. Starsze sesje obsługują zwykłe odtwarzanie.
+5. Przykład dla nagrania z jednym poleceniem PING w UTF-8 bez końcówki wiersza. Uruchom po włączeniu symulatora i wpisz numer portu TCP.
+
+```python
+import socket
+with socket.create_connection(("127.0.0.1", int(input("Port TCP? ")))) as client:
+    client.sendall(b"PING")
+    with client.makefile("rb") as stream:
+        print(stream.read())
+```
 
 ## Dane i ograniczenia
 

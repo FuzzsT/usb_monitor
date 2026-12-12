@@ -55,3 +55,56 @@ class TestMonitor(unittest.TestCase):
             app.update({})
             self.assertIsNone(app.selected())
             app.quit()
+
+    def test_formats(self):
+        self.assertEqual(engine.command_bytes("41 00 ff", "HEX"), b"A\x00\xff")
+        self.assertEqual(engine.command_bytes("OK", "UTF-8 + CRLF"), b"OK\r\n")
+        for value in ("", "fff", "xx", "00"*1025):
+            with self.assertRaises(ValueError):
+                engine.command_bytes(value, "HEX")
+
+    def test_fragmented_command(self):
+        from unittest.mock import Mock
+        client = Mock()
+        client.recv.side_effect = [b"a", socket.timeout(), b"bc"]
+        self.assertTrue(engine.expect_command(client, b"abc", threading.Event()))
+        stop = threading.Event()
+        stop.set()
+        self.assertFalse(engine.expect_command(client, b"abc", stop))
+
+    def test_simulator(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "demo.jsonl"
+            rec = engine.Recording(path, dict(id="demo"), 9600)
+            for cmd, reply in [(b"PING", b"PONG"), (b"INFO", b"v1")]:
+                rec.write("tx", hex=cmd.hex())
+                rec.receive(reply)
+            rec.close()
+            summary, preview, sizes = engine.inspect_session(path)
+            self.assertIn("PONG", preview)
+            self.assertEqual(sizes, {"rx": 6, "tx": 8})
+            for payload in (b"PINGINFO", b"PINK"):
+                clients = []
+                def report(msg):
+                    if "127.0.0.1:" in msg:
+                        sock = socket.create_connection(("127.0.0.1", int(msg.split(":")[-1])), timeout=3)
+                        clients.append(sock)
+                        sock.sendall(payload)
+                try:
+                    if payload == b"PINK":
+                        with self.assertRaisesRegex(ValueError, "Polecenie"):
+                            engine.replay(path, threading.Event(), report, interactive=True)
+                    else:
+                        engine.replay(path, threading.Event(), report, interactive=True, speed=4)
+                        with clients[0].makefile("rb") as stream:
+                            self.assertEqual(stream.read(), b"PONGv1")
+                finally:
+                    for sock in clients:
+                        sock.close()
+
+    def test_no_rx(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "empty.jsonl"
+            engine.Recording(path, dict(id="test")).close()
+            with self.assertRaisesRegex(ValueError, "Brak danych RX"):
+                engine.replay(path, threading.Event(), print, tcp=True)

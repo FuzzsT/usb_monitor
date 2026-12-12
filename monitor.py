@@ -9,7 +9,7 @@ from pathlib import Path
 from tkinter import ttk, messagebox, simpledialog, filedialog
 import shutil
 
-from engine import Recording, backup, export_rx, changes, replay, scan, stamp
+from engine import Recording, command_bytes, inspect_session, backup, export_rx, changes, replay, scan, stamp
 
 DATA = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "USB_Monitor"
 SESSIONS = DATA / "sessions"
@@ -28,7 +28,7 @@ def local_date(value):
 class App:
     def __init__(self, root):
         self.root = root
-        root.title("USB Monitor   /   Windows")
+        root.title("USB Monitor 1.1   /   Windows")
         root.geometry("1080x700")
         root.minsize(860, 570)
         SESSIONS.mkdir(parents=True, exist_ok=True)
@@ -59,8 +59,17 @@ class App:
         for title, action in [("Backup driver", self.export_driver), ("Zapisz profil", self.profile),
                               ("●  Record", self.record), ("■  Stop", self.stop)]:
             ttk.Button(bar, text=title, command=action).pack(side="left", padx=3)
-        ttk.Checkbutton(bar, text="Dane RX z COM", variable=self.capture).pack(side="left", padx=6)
+        ttk.Checkbutton(bar, text="COM • RX/TX", variable=self.capture).pack(side="left", padx=6)
         ttk.Checkbutton(bar, text="Śledź ostatnie", variable=self.follow).pack(side="right")
+        serial_bar = ttk.Frame(live)
+        serial_bar.pack(fill="x", pady=(0,8))
+        ttk.Label(serial_bar, text="Polecenie COM").pack(side="left")
+        self.format = ttk.Combobox(serial_bar, values=("HEX","UTF-8","UTF-8 + CRLF"), state="readonly", width=14)
+        self.format.current(0)
+        self.format.pack(side="left", padx=6)
+        self.command = ttk.Entry(serial_bar)
+        self.command.pack(side="left", fill="x", expand=True)
+        ttk.Button(serial_bar, text="Wyślij TX…", command=self.send).pack(side="left", padx=5)
         self.tree = ttk.Treeview(live, columns=("name","type","port","status","date"),
                                  show="headings", selectmode="browse", height=7)
         for key, label, width in zip(self.tree["columns"], ["Urządzenie","Klasa","COM","Stan","Podłączono"],
@@ -79,10 +88,18 @@ class App:
                           ("Emuluj RX przez TCP", lambda: self.start_play(True)),
                           ("Stop", self.stop), ("Eksport JSONL", self.copy), ("Zapisz RX .bin", self.binary)]:
             ttk.Button(actions, text=label, command=fn).pack(side="left", padx=3)
-        ttk.Label(library, text="Symulacja zdarzeń w aplikacji. TCP wysyła bajty RX do jednego lokalnego klienta.",
-                  padding=6).pack(anchor="w")
+        more = ttk.Frame(library)
+        more.pack(fill="x", pady=6)
+        ttk.Button(more, text="Podgląd HEX / ASCII", command=self.preview).pack(side="left", padx=3)
+        ttk.Button(more, text="Symulator poleceń TCP", command=lambda: self.start_play(True, True)).pack(side="left", padx=3)
+        ttk.Label(more, text="Tempo ×").pack(side="left", padx=6)
+        self.speed = ttk.Combobox(more, values=("0.25","0.5","1","2","4"), width=6, state="readonly")
+        self.speed.current(2)
+        self.speed.pack(side="left")
+        ttk.Label(more, text="TCP • jeden klient na 127.0.0.1").pack(side="right")
         self.sessions = tk.Listbox(library, exportselection=False, font=("Consolas", 10))
         self.sessions.pack(fill="both", expand=True)
+        self.sessions.bind("<Double-1>", lambda event: self.preview())
         self.log = tk.Text(root, height=9, bg="#10243a", fg="#dbebfa", state="disabled", font=("Consolas", 10))
         self.log.pack(fill="x", padx=10, pady=(0,10))
         self.refresh()
@@ -237,7 +254,7 @@ class App:
                 import serial
                 if not re.fullmatch(r"COM[0-9]+", d["port"]):
                     raise ValueError("Brak portu COM")
-                self.port = serial.Serial(d["port"], self.rec.baud, timeout=0)
+                self.port = serial.Serial(d["port"], self.rec.baud, timeout=0, write_timeout=.5)
             except Exception as exc:
                 self.state.set("REC • tylko zdarzenia, błąd COM")
                 self.note(exc)
@@ -245,6 +262,55 @@ class App:
             else:
                 self.state.set("REC • RX " + d["port"])
                 self.rec.write("port_open", port=d["port"])
+
+    def send(self):
+        port, rec = self.port, self.rec
+        if not port or not rec:
+            return self.note("Włącz COM i rozpocznij Record na wybranym porcie.")
+        try:
+            data = command_bytes(self.command.get(), self.format.get())
+        except ValueError as exc:
+            return messagebox.showwarning("TX", str(exc))
+        if not messagebox.askyesno("Potwierdź transmisję", f"Wyślij {len(data)} B do {port.port}?\n{rec.key}\n"
+                                   + data[:48].hex(" ") + (" …" if len(data)>48 else "")
+                                   + "\nUżywaj tylko znanych poleceń swojego urządzenia.", default="no"):
+            return
+        if port is not self.port or rec is not self.rec:
+            return self.note("Zmieniono port lub sesję. Anulowano TX.")
+        try:
+            pending = port.in_waiting
+            if pending:
+                rec.receive(port.read(pending))
+            sent = port.write(data)
+            if sent != len(data):
+                raise IOError(f"Niepełna transmisja TX ({sent} B)")
+            rec.write("tx", hex=data.hex())
+            self.note(f"TX {sent} B  {data[:24].hex(' ')}")
+        except Exception as exc:
+            self.note(f"Błąd TX • {exc}. Sprawdź stan urządzenia.")
+            try:
+                rec.write("port_error", error=str(exc))
+            finally:
+                self.stop()
+
+    def preview(self):
+        if path := self.session():
+            def show(result):
+                summary, content, _ = result
+                win = tk.Toplevel(self.root)
+                win.title(path.name)
+                win.geometry("920x500")
+                ttk.Label(win, text=summary, padding=10).pack(anchor="w")
+                view = tk.Text(win, wrap="none", font=("Consolas", 10), bg="#10243a", fg="#dbebfa")
+                for axis, side, fill in [("vertical", "right", "y"), ("horizontal", "bottom", "x")]:
+                    key = "y" if axis == "vertical" else "x"
+                    bar = ttk.Scrollbar(win, orient=axis, command=getattr(view, key+"view"))
+                    bar.pack(side=side, fill=fill)
+                    view.configure(**{key+"scrollcommand": bar.set})
+                view.pack(fill="both", expand=True)
+                view.insert("end", content)
+                view.config(state="disabled")
+            self.worker(lambda: inspect_session(path), show, self.note)
 
     def drop_port(self):
         if self.port:
@@ -297,8 +363,9 @@ class App:
             if dest:
                 self.worker(lambda: export_rx(path, Path(dest)), self.note, self.note)
 
-    def start_play(self, tcp=False):
+    def start_play(self, tcp=False, interactive=False):
         if path := self.session():
+            speed = float(self.speed.get())
             self.play = threading.Event()
             stop = self.play
             self.state.set("Odtwarzanie • " + path.stem)
@@ -306,10 +373,10 @@ class App:
                 self.messages.put((self.note, msg))
             def done(error):
                 self.play = None
-                self.state.set("Zakończono odtwarzanie")
+                self.state.set("Błąd odtwarzania" if error else "Zakończono odtwarzanie")
                 if error:
                     self.note(error)
-            self.worker(lambda: replay(path, stop, report, tcp), done, done)
+            self.worker(lambda: replay(path, stop, report, tcp, interactive, speed), done, done)
 
     def quit(self):
         self.stop()

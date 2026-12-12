@@ -82,7 +82,89 @@ def rows(path):
             yield item
 
 
-def replay(path, stop, report, tcp=False):
+def command_bytes(text, mode):
+    if mode == "HEX":
+        data = bytes.fromhex(text)
+    elif mode in ("UTF-8", "UTF-8 + CRLF"):
+        data = text.encode("utf8") + (b"\r\n" if mode.endswith("CRLF") else b"")
+    else:
+        raise ValueError("Nieznany format")
+    if not 1 <= len(data) <= 1024:
+        raise ValueError("Polecenie musi zawierać 1–1024 bajtów.")
+    return data
+
+
+def describe(item):
+    event = item["event"]
+    if event in ("tx", "rx"):
+        data = bytes.fromhex(item["hex"])
+        sample = data[:32]
+        ascii_view = "".join(chr(b) if 32 <= b < 127 else "." for b in sample)
+        return f"{event.upper()} {len(data)} B  {sample.hex(' ')}  |{ascii_view}|" + (" …" if len(data)>32 else "")
+    return event + "  " + str(item.get("error") or item.get("device", {}).get("name") or item.get("port") or "")
+
+
+def inspect_session(path, limit=500):
+    preview = []
+    sizes = {"tx": 0, "rx": 0}
+    count = last = 0
+    complete = False
+    for item in rows(path):
+        if item["ms"] < last:
+            raise ValueError("Niespójna oś czasu")
+        last = item["ms"]
+        event = item["event"]
+        if not count:
+            if event != "start":
+                raise ValueError("Brak początku nagrania")
+            device = item["device"]["id"]
+        if event in sizes:
+            sizes[event] += len(bytes.fromhex(item["hex"]))
+        if count < limit:
+            preview.append(f"{last/1000:10.3f} s   {describe(item)}")
+        count += 1
+        complete = event == "stop"
+    if not count:
+        raise ValueError("Pusta sesja")
+    if count > limit:
+        preview.append(f"… Pominięto {count-limit} wpisów w podglądzie.")
+    status = "zakończono" if complete else "brak końca sesji"
+    summary = f"{device}\n{last/1000:.3f} s   •   RX {sizes['rx']} B   •   TX {sizes['tx']} B   •   {count} wpisów   •   {status}"
+    return summary, "\n".join(preview), sizes
+
+
+def expect_command(client, expected, stop):
+    received = bytearray()
+    client.settimeout(.25)
+    try:
+        while len(received) < len(expected):
+            if stop.is_set():
+                return False
+            try:
+                part = client.recv(len(expected) - len(received))
+            except socket.timeout:
+                continue
+            if not part:
+                raise ConnectionError("Klient zakończył połączenie przed poleceniem.")
+            received.extend(part)
+            if not expected.startswith(received):
+                raise ValueError("Polecenie inne niż w nagraniu. Symulacja zatrzymana.")
+        return True
+    finally:
+        client.settimeout(3)
+
+
+def replay(path, stop, report, tcp=False, interactive=False, speed=1):
+    if speed not in (.25, .5, 1, 2, 4):
+        raise ValueError("Niepoprawne tempo")
+    if interactive:
+        tcp = True
+    if tcp:
+        _, _, sizes = inspect_session(path, 0)
+        if not sizes["rx"]:
+            raise ValueError("Brak danych RX do wysłania.")
+        if interactive and not sizes["tx"]:
+            raise ValueError("Brak poleceń TX. Wybierz zwykłą emulację RX.")
     with socket.socket() as server:
         client = None
         if tcp:
@@ -99,17 +181,24 @@ def replay(path, stop, report, tcp=False):
                     continue
         try:
             start = time.monotonic()
+            anchor = 0
             for item in rows(path):
-                delay = item["ms"]/1000 - (time.monotonic()-start)
+                if stop.is_set():
+                    return
+                if interactive and item["event"] == "tx":
+                    report("Czekam na " + describe(item))
+                    if not expect_command(client, bytes.fromhex(item["hex"]), stop):
+                        return
+                    anchor = item["ms"]
+                    start = time.monotonic()
+                    report("Polecenie zgodne")
+                    continue
+                delay = (item["ms"] - anchor)/1000/speed - (time.monotonic()-start)
                 if stop.wait(max(0, delay)):
                     return
-                if item["event"] == "rx":
-                    data = bytes.fromhex(item["hex"])
-                    if client:
-                        client.sendall(data)
-                    report(f"RX {len(data)} B  {data[:24].hex(' ')}")
-                else:
-                    report(item["event"] + "  " + str(item.get("device", {}).get("name") or ""))
+                if client and item["event"] == "rx":
+                    client.sendall(bytes.fromhex(item["hex"]))
+                report(describe(item))
         finally:
             if client:
                 client.close()
