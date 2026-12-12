@@ -6,6 +6,17 @@ Polski monitor USB dla Windows 10/11 x64. Dane pozostają na komputerze.
 
 Po udanej kompilacji pobierz USB_Monitor-Windows-x64 z sekcji Artifacts w zakładce Actions, rozpakuj i uruchom USB_Monitor.exe. Alternatywnie pobierz źródła, rozpakuj ZIP i uruchom START.bat. Wersja źródłowa wymaga Python 3.11+ z Tk i launcherem py. Dla źródeł użyj Python 3.12 x64, wykonaj `py -3 -m pip install -r requirements.txt` i `build-camera.bat` (Visual Studio z C++ i Windows SDK). Wymagany jest Windows PowerShell z modułem PnpDevice.
 
+## Greaseweazle • odczyt flux
+
+W paczce Windows znajduje się osobny moduł oparty na [narzędziach Greaseweazle 1.23](https://github.com/keirf/greaseweazle/tree/a0ae343d7e2603b9f3fdc0149ef8e89de5399f58). Wersja źródłowa wymaga także Git i kompilatora MSVC do zbudowania zależności. Kontroler z firmware zgodnym z Greaseweazle jest obsługiwany przez port szeregowy USB. Nie wymaga litery dysku.
+
+1. Zamknij inne programy zajmujące port COM. W „Dyskietki • Drukarki” kliknij „Greaseweazle”, wybierz port i „Info GW”. Sprawdź model oraz firmware. Program rozpoznaje VID 1209 PID 4D69 albo opisy Greaseweazle i gw-compat. Nie wybiera dowolnego UART.
+2. Ustaw napęd zgodnie z interfejsem i kablem (A/B dla PC, 0–3 dla Shugart). Nie jest to litera dysku Windows. Zabezpiecz nośnik przed zapisem. Zacznij od „Test • C0 H0”, 3 obrotów i „Czytaj SCP”. To tylko jedna ścieżka.
+3. Po teście wybierz zakres zgodny z napędem i dyskietką. Typowa dyskietka PC 3,5 cala 1,44 MB lub 720 KB wymaga 80 cylindrów i dwóch stron. Dla dyskietki 40-cylindrowej w napędzie 80-cylindrowym jest oddzielny profil z krokiem 2. Nie wymuszaj dodatkowych cylindrów.
+4. Folder IMG zawiera SCP, dziennik i raport z SHA-256. Program sprawdza sumę SCP, liczbę ścieżek, obrotów oraz granice bloków. Nie gwarantuje to poprawności sektorów. Pliki częściowe mogą pozostać po błędzie. Nie używaj ich jako pełnych kopii.
+5. „Sprawdź SCP” wykonuje kontrolę offline. „SCP → IMG” dekoduje formaty IBM PC 360/720/1200/1440 KB. Sprawdź raport dekodowania, w szczególności listę brakujących sektorów. Zachowaj źródłowy SCP. Tryb flux nie zapewnia obsługi dowolnego protokołu, np. KryoFlux.
+6. Przy „No Index” sprawdź obecność nośnika, wybór napędu i konfigurację kontrolera. Parametry znajdziesz w [dokumentacji Greaseweazle](https://github.com/keirf/greaseweazle/wiki/Specifying-Tracks). Aplikacja nie oferuje zapisu ścieżek, kasowania ani aktualizacji firmware.
+
 ## Wersja 1.5 • pełna lista PnP i dyskietki
 
 - Moduł inventory.c korzysta z SetupAPI (DIGCF_ALLCLASSES i DIGCF_PRESENT). Lista zawiera obecne węzły PnP, w tym bez sterowników. Nie pokazuje historycznych, odłączonych urządzeń. Podział opiera się na klasach instalacji Windows. Magistralę, identyfikatory sprzętowe, usługę, klasę, GUID i pozostałe właściwości znajdziesz po dwukrotnym kliknięciu wiersza. Wpisy bez klasy trafiają do „Inne urządzenia”. Status CM z numerem to kod problemu Configuration Manager.

@@ -311,6 +311,9 @@ class App:
             if choose:
                 return self.panel.find_usb()
         if use_com:
+            if self.drives.busy or "VID_1209&PID_4D69" in d["id"].upper() or "greaseweazle" in str(d.get("name")).lower():
+                self.drives.book.select(self.drives.page)
+                return self.drives.flux.find()
             if not re.fullmatch(r"COM[0-9]+", d["port"]):
                 return messagebox.showwarning("RX", "Wybierz interfejs z numerem COM lub wyłącz RX.")
             settings = read(DATA / "uart.json")
@@ -520,6 +523,8 @@ if __name__ == "__main__":
                 raise RuntimeError("Brak modułu C lub pusty skan")
             drives.drives()
             drives.printers()
+            import flux
+            flux.selftest()
         except Exception:
             import traceback
             DATA.mkdir(parents=True, exist_ok=True)

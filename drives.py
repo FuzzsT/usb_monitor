@@ -1,4 +1,5 @@
 import ctypes
+from flux import Flux
 import hashlib
 import os
 import struct
@@ -132,12 +133,13 @@ class Drives:
                           ("Utwórz IMG",lambda:self.start("image")),("Anuluj odczyt",self.cancel),
                           ("Folder IMG",self.browse)]:
             ttk.Button(bar,text=label,command=fn).pack(side="left",padx=3)
+        self.flux=Flux(self,page)
         self.view=tk.Text(page,height=6,bg="#10243a",fg="#dbebfa",font=("Consolas",10))
         scroll=ttk.Scrollbar(page,command=self.view.yview)
         scroll.pack(side="right",fill="y")
         self.view.config(yscrollcommand=scroll.set)
         self.view.pack(fill="both",expand=True)
-        self.show("Wybierz Odśwież napędy albo Kolejki drukarek.\nDyskietki • tylko odczyt. Ten sam napęd może mieć literę i ścieżkę interfejsu.")
+        self.show("Kontroler strumienia • kliknij Greaseweazle, potem Info GW.\nNapęd Windows • kliknij Odśwież napędy.\nDyskietki • tylko odczyt. Ten sam napęd może mieć literę i ścieżkę interfejsu.")
 
     def show(self,text):
         self.view.config(state="normal")
