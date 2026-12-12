@@ -11,7 +11,37 @@ def stamp():
     return datetime.now().astimezone().isoformat(timespec="milliseconds")
 
 
+_serial_cache = (None, {})
+
+
+def assign_serials(devices, output):
+    mapping = {}
+    for line in output.splitlines():
+        fields = line.split("\t")
+        if len(fields) == 3:
+            key, model, serial = fields
+            mapping.setdefault((key.upper(), model.upper()), set()).add(serial)
+    by_id = {key.upper(): value for key, value in devices.items()}
+    for d in devices.values():
+        d["serial"] = ""
+        current = d
+        for _ in range(5):
+            if not current:
+                break
+            match = re.match(r"USB\\(VID_[0-9A-F]{4}&PID_[0-9A-F]{4})", current["id"].upper())
+            if match:
+                key = (current["driver_key"].upper(), match[1])
+                values = mapping.get(key, set())
+                if len(values) == 1:
+                    d["serial"] = next(iter(values))
+                    break
+                if "&MI_" not in current["id"].upper().split("\\")[1]:
+                    break
+            current = by_id.get(current["parent"].upper())
+
+
 def scan():
+    global _serial_cache
     script = Path(__file__).with_name("scan.ps1").read_text(encoding="utf-8")
     result = subprocess.run(
         ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
@@ -19,7 +49,18 @@ def scan():
     if result.returncode:
         raise RuntimeError(result.stderr.decode("utf8", "replace")[:500])
     rows = json.loads(result.stdout.decode("utf-8-sig"))
-    return {d["id"]: d for d in rows}
+    devices = {d["id"]: d for d in rows}
+    signature = sorted((d["id"], d["arrival"], d["driver_key"]) for d in rows)
+    if signature != _serial_cache[0]:
+        try:
+            native = subprocess.run([str(Path(__file__).with_name("serials.exe"))],
+                                    capture_output=True, timeout=6, creationflags=subprocess.CREATE_NO_WINDOW)
+            output = native.stdout.decode("utf8", "replace")
+        except (OSError, subprocess.TimeoutExpired):
+            output = ""
+        _serial_cache = signature, output
+    assign_serials(devices, _serial_cache[1])
+    return devices
 
 
 def changes(old, new):

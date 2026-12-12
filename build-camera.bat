@@ -5,4 +5,6 @@ for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio
 if not defined VSROOT exit /b 1
 call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
 cl /std:c++17 /EHsc /O2 /MT /W4 /utf-8 camera.cpp /Fe:camera.exe
+if errorlevel 1 exit /b 1
+cl /std:c++17 /EHsc /O2 /MT /W4 /utf-8 serials.cpp /Fe:serials.exe
 exit /b %errorlevel%

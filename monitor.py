@@ -1,5 +1,6 @@
 import json
 from video import Video
+from panel import Panel, read, save
 import os
 import queue
 import re
@@ -29,7 +30,7 @@ def local_date(value):
 class App:
     def __init__(self, root):
         self.root = root
-        root.title("USB Monitor 1.2   /   Windows")
+        root.title("USB Monitor 1.3   /   Windows")
         root.geometry("1080x700")
         root.minsize(860, 570)
         SESSIONS.mkdir(parents=True, exist_ok=True)
@@ -40,7 +41,9 @@ class App:
         self.state = tk.StringVar(value="Gotowy")
         self.health = tk.StringVar()
         self.detail = tk.StringVar()
-        self.follow = tk.BooleanVar(value=True)
+        self.follow = tk.BooleanVar(value=False)
+        self.order = read(DATA / "order.json")
+        self.pinned = None
         self.capture = tk.BooleanVar()
         ttk.Style().configure("Treeview", rowheight=27)
         tk.Label(root, textvariable=self.latest, bg="#10243a", fg="#74e4c4",
@@ -71,10 +74,10 @@ class App:
         self.command = ttk.Entry(serial_bar)
         self.command.pack(side="left", fill="x", expand=True)
         ttk.Button(serial_bar, text="Wyślij TX…", command=self.send).pack(side="left", padx=5)
-        self.tree = ttk.Treeview(live, columns=("name","type","port","status","date"),
+        self.tree = ttk.Treeview(live, columns=("name","type","port","serial","status","date"),
                                  show="headings", selectmode="browse", height=7)
-        for key, label, width in zip(self.tree["columns"], ["Urządzenie","Klasa","COM","Stan","Podłączono"],
-                                     [310, 100, 65, 75, 155]):
+        for key, label, width in zip(self.tree["columns"], ["Urządzenie","Klasa","Port","S/N USB","Stan","Podłączono"],
+                                     [230, 85, 65, 130, 65, 150]):
             self.tree.heading(key, text=label)
             self.tree.column(key, width=width, minwidth=45)
         scroll = ttk.Scrollbar(live, command=self.tree.yview)
@@ -102,6 +105,7 @@ class App:
         self.sessions.pack(fill="both", expand=True)
         self.sessions.bind("<Double-1>", lambda event: self.preview())
         self.video = Video(self, book, DATA / "video")
+        self.panel = Panel(self, book, DATA)
         self.log = tk.Text(root, height=9, bg="#10243a", fg="#dbebfa", state="disabled", font=("Consolas", 10))
         self.log.pack(fill="x", padx=10, pady=(0,10))
         self.refresh()
@@ -167,7 +171,9 @@ class App:
 
     def details(self, *_):
         d = self.selected()
-        self.detail.set(f"{d['id']}\nSterownik  {d['inf'] or '—'}    Wersja  {d['version'] or '—'}" if d else "Wybierz urządzenie")
+        if d:
+            self.pinned = d["id"]
+        self.detail.set(f"{d['id']}\nSterownik  {d['inf'] or '—'}    Wersja  {d['version'] or '—'}   •   ContainerId {d.get('container') or '—'}" if d else "Wybierz urządzenie")
 
     def update(self, current):
         self.root.after(1200, self.poll)
@@ -183,13 +189,18 @@ class App:
         recent = arrived[-1] if arrived else (ordered[0] if ordered and ordered[0]["arrival"] else None)
         if prev is None or arrived:
             self.latest.set("Ostatnio podłączono   /   " + ((recent["name"] or recent["id"]) if recent else "brak daty"))
-        target = selected and selected["id"]
+        target = selected["id"] if selected else self.pinned
         if recent and (prev is None or (arrived and self.follow.get())):
             target = recent["id"]
         self.tree.delete(*self.tree.get_children())
-        for d in ordered:
+        new_keys = sorted(set(current)-self.order.keys())
+        for key in new_keys:
+            self.order[key] = len(self.order)
+        if new_keys:
+            save(DATA / "order.json",self.order)
+        for d in sorted(ordered,key=lambda d:self.order[d["id"]]):
             self.tree.insert("", "end", iid=d["id"], values=(d["name"] or d["id"], d["category"] or "—",
-                             d["port"], d["status"], local_date(d["arrival"])))
+                             d["port"], d.get("serial") or "—", d["status"], local_date(d["arrival"])))
         if target in current:
             self.tree.selection_set(target)
             self.tree.see(target)
@@ -386,6 +397,10 @@ class App:
             self.worker(lambda: replay(path, stop, report, tcp, interactive, speed), done, done)
 
     def quit(self):
+        if self.panel.active:
+            self.panel.stop()
+            self.root.after(200,self.quit)
+            return
         self.stop()
         if self.video.busy:
             self.video.closing = True

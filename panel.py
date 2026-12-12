@@ -1,0 +1,216 @@
+import json
+import os
+import threading
+import tkinter as tk
+from datetime import datetime
+from tkinter import ttk, messagebox
+
+import network
+import screens
+
+
+def save(path, data):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2), encoding="utf8")
+    tmp.replace(path)
+
+
+def read(path):
+    if path.exists():
+        return json.loads(path.read_text(encoding="utf8"))
+    return {}
+
+
+class Panel:
+    def __init__(self, app, book, root):
+        self.app, self.root = app, root
+        self.folder = root / "captures"
+        self.folder.mkdir(exist_ok=True, parents=True)
+        self.rules = root / "wifi.json"
+        self.layout = root / "screens.json"
+        self.nics, self.usb = [], []
+        self.pending = self.active = False
+        self.seen = set()
+        page = ttk.Frame(book, padding=8)
+        book.add(page, text="   Sieć • PCAP • Ekrany   ")
+        self.status = tk.StringVar(value="Odśwież listę i wybierz interfejs do nagrania.")
+        def row():
+            frame = ttk.Frame(page)
+            frame.pack(fill="x", pady=4)
+            return frame
+        def button(frame,title,command):
+            ttk.Button(frame,text=title,command=command).pack(side="left",padx=3)
+        def combo(frame):
+            field = ttk.Combobox(frame,state="readonly")
+            field.pack(side="left",fill="x",expand=True)
+            return field
+        bar = row()
+        button(bar,"Karty sieciowe",self.scan)
+        self.nic = combo(bar)
+        self.nic.bind("<<ComboboxSelected>>",self.select)
+        button(bar,"● PCAP sieci",lambda:self.start(False))
+        self.info = ttk.Label(page, text="GUID karty")
+        self.info.pack(anchor="w")
+        wifi = row()
+        ttk.Label(wifi,text="Profil Wi-Fi Windows").pack(side="left")
+        self.profile = ttk.Entry(wifi,width=19)
+        self.profile.pack(side="left",padx=4)
+        ttk.Label(wifi,text="SSID").pack(side="left")
+        self.ssid = ttk.Entry(wifi,width=19)
+        self.ssid.pack(side="left",padx=4)
+        button(wifi,"Zapisz i połącz przy podpięciu",self.bind_wifi)
+        button(wifi,"Usuń regułę",self.forget)
+        bar = row()
+        button(bar,"Źródła USBPcap",self.find_usb)
+        self.device = combo(bar)
+        button(bar,"● PCAP USB",lambda:self.start(True))
+        bar = row()
+        button(bar,"■ Stop PCAP",self.stop)
+        button(bar,"Folder PCAP",lambda:os.startfile(self.folder))
+        ttk.Label(bar,text="Limit sesji 30 min lub 1 GiB • tylko własne urządzenia").pack(side="left",padx=8)
+        bar = row()
+        button(bar,"Zapisz układ ekranów",self.save_layout)
+        button(bar,"Przywróć układ",self.restore_layout)
+        ttk.Label(bar,text="Pozycje i ekran główny • tryb Rozszerz").pack(side="left",padx=6)
+        ttk.Label(page,textvariable=self.status,wraplength=790).pack(anchor="w")
+        app.root.after(2000,self.timer)
+
+    def notify(self,msg):
+        self.status.set(msg)
+        self.app.note(msg)
+
+    def timer(self):
+        if self.rules.exists() and not self.active:
+            self.scan()
+        self.app.root.after(12000,self.timer)
+
+    def scan(self):
+        if self.pending:
+            return
+        self.pending = True
+        def failed(error):
+            self.pending = False
+            self.notify(error)
+        def done(items):
+            self.pending = False
+            old = self.selected()
+            self.nics = items
+            self.nic.set("")
+            self.nic["values"] = [f"{a['name']} • {a['status']} • {a['mac']}" for a in items]
+            rules = read(self.rules)
+            present = set()
+            for i,a in enumerate(items):
+                if old and old["guid"] == a["guid"]:
+                    self.nic.current(i)
+                key = a["guid"]
+                rule = rules.get(key)
+                if rule and a["id"] and rule["id"]==a["id"] and a["status"] in ("Up","Disconnected"):
+                    present.add(key)
+                    if key not in self.seen and not self.active:
+                        self.join(a,rule)
+            if not self.active:
+                self.seen = present
+            if not self.selected():
+                self.info.config(text="Wybierz kartę z listy" if items else "Brak kart fizycznych")
+        self.app.worker(network.adapters,done,failed)
+
+    def selected(self):
+        i = self.nic.current()
+        if 0 <= i < len(self.nics):
+            return self.nics[i]
+
+    def select(self,*_):
+        a = self.selected()
+        if not a:
+            return
+        self.info.config(text=f"GUID {a['guid']}   •   {a['id']}")
+        rule = read(self.rules).get(a["guid"],{})
+        for widget,key in [(self.profile,"profile"),(self.ssid,"ssid")]:
+            widget.delete(0,"end")
+            widget.insert(0,rule.get(key,""))
+
+    def join(self,a,rule):
+        self.app.worker(lambda:network.connect(a,rule["profile"],rule["ssid"]),self.notify,self.notify)
+
+    def bind_wifi(self):
+        a = self.selected()
+        if self.active or not a or not a["id"] or a["media"] not in (1,9):
+            return self.notify("Zatrzymaj PCAP i wybierz kartę Wi-Fi.")
+        profile, ssid = self.profile.get(),self.ssid.get()
+        if not profile or not 1<=len(ssid.encode())<=32:
+            return self.notify("Podaj nazwę istniejącego profilu i SSID.")
+        if not messagebox.askyesno("Wi-Fi",f"Połączyć {a['name']} z {ssid} teraz, przy starcie i po powrocie karty? Może to przerwać bieżące połączenie.",default="no"):
+            return
+        rules = read(self.rules)
+        rules[a["guid"]] = rule = dict(profile=profile,ssid=ssid,id=a["id"])
+        save(self.rules,rules)
+        self.seen.add(a["guid"])
+        self.join(a,rule)
+
+    def forget(self):
+        if a := self.selected():
+            rules = read(self.rules)
+            rules.pop(a["guid"],None)
+            save(self.rules,rules)
+            self.select()
+            self.notify("Usunięto regułę aplikacji. Profil Windows pozostaje.")
+
+    def find_usb(self):
+        def done(items):
+            self.usb = items
+            self.device.set("")
+            self.device["values"] = [f"{hub} • {name}" for hub,addr,name in items]
+            self.status.set("Wybierz adres sprzętu USB" if items else "Brak urządzeń USBPcap")
+        self.app.worker(network.usbchoices,done,self.notify)
+
+    def start(self,usb):
+        if self.active:
+            return self.notify("Trwa nagrywanie PCAP")
+        if usb:
+            idx = self.device.current()
+            if idx<0:
+                return self.notify("Najpierw odśwież źródła USBPcap i wybierz urządzenie")
+            item = self.usb[idx]
+            name = str(item)
+        else:
+            item = self.selected()
+            if not item:
+                return self.notify("Wybierz kartę sieciową.")
+            name = item["name"] + " • " + item["guid"]
+        if not messagebox.askyesno("Zapis PCAP",f"{name}\nZapisać ruch lokalnie? Może zawierać dane prywatne. Nie przepinaj sprzętu podczas rejestracji.",default="no"):
+            return
+        self.active = True
+        self.signal = threading.Event()
+        path = self.folder / (("USB-" if usb else "NET-")+datetime.now().strftime("%Y%m%d-%H%M%S-%f.pcap"))
+        self.status.set("Otwieranie źródła PCAP…")
+        def report(msg):
+            self.app.messages.put((self.status.set,msg))
+        def done(msg):
+            self.active = False
+            self.notify(msg)
+        fn = network.usbcap if usb else network.capture
+        self.app.worker(lambda:fn(item,path,self.signal,report),done,done)
+
+    def stop(self):
+        if self.active:
+            self.signal.set()
+            self.status.set("Zamykanie i sprawdzanie PCAP…")
+
+    def save_layout(self):
+        try:
+            current = screens.displays()
+            save(self.layout,current)
+            self.notify(f"Zapisano układ • {len(current)} ekranów")
+        except Exception as exc:
+            self.notify(str(exc))
+
+    def restore_layout(self):
+        try:
+            saved = read(self.layout)
+            operations = screens.plan(screens.displays(),saved)
+            prompt = "\n".join(f"{name} → {d['x']}, {d['y']}  {'główny' if d['primary'] else ''}" for name,d in operations)
+            if messagebox.askyesno("Przywrócić układ ekranów?",prompt,default="no"):
+                screens.restore(saved)
+                self.notify("Przywrócono i sprawdzono układ ekranów")
+        except Exception as exc:
+            self.notify(str(exc))

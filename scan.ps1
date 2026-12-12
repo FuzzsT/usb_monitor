@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-$devices = @(Get-PnpDevice -PresentOnly | Where-Object { $_.InstanceId -like 'USB\VID_*' })
-$keys = @('DEVPKEY_Device_LastArrivalDate','DEVPKEY_Device_DriverInfPath','DEVPKEY_Device_DriverVersion','DEVPKEY_Device_BusReportedDeviceDesc')
+$devices = @(Get-PnpDevice -PresentOnly | Where-Object { $_.InstanceId -like 'USB\VID_*' -or $_.InstanceId -like 'FTDIBUS\*' })
+$keys = @('DEVPKEY_Device_LastArrivalDate','DEVPKEY_Device_DriverInfPath','DEVPKEY_Device_DriverVersion','DEVPKEY_Device_BusReportedDeviceDesc','DEVPKEY_Device_ContainerId','DEVPKEY_Device_ClassGuid','DEVPKEY_Device_Parent','DEVPKEY_Device_Driver','DEVPKEY_Device_LocationPaths')
 $result = foreach ($d in $devices) {
     $p = @{}
     Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName $keys -ErrorAction SilentlyContinue |
@@ -16,6 +16,11 @@ $result = foreach ($d in $devices) {
     [pscustomobject]@{
         id = $d.InstanceId
         name = if ($d.FriendlyName) { $d.FriendlyName } else { $p['DEVPKEY_Device_BusReportedDeviceDesc'] }
+        container = [string]$p['DEVPKEY_Device_ContainerId']
+        class_guid = [string]$p['DEVPKEY_Device_ClassGuid']
+        parent = [string]$p['DEVPKEY_Device_Parent']
+        driver_key = [string]$p['DEVPKEY_Device_Driver']
+        location = @($p['DEVPKEY_Device_LocationPaths']) -join ';'
         category = $d.Class
         status = [string]$d.Status
         arrival = $arrival
