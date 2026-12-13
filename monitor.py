@@ -3,6 +3,7 @@ import autocom
 import diagnostics
 import identity
 import network
+from loopback_ui import LoopbackWindow
 from video import Video
 from profiles import Profiles, detect, group, matches
 from drives import Drives
@@ -34,9 +35,9 @@ def local_date(value):
 
 
 class App:
-    def __init__(self, root):
+    def __init__(self, root, test=False):
         self.root = root
-        root.title("USB Monitor 1.6   /   Windows")
+        root.title("USB Monitor 1.7   /   Windows")
         root.geometry("1160x780")
         root.minsize(920, 660)
         SESSIONS.mkdir(parents=True, exist_ok=True)
@@ -54,15 +55,25 @@ class App:
         self.follow = tk.BooleanVar(value=False)
         self.order = read(DATA / "order.json")
         self.pinned = None
+        self.loopback = None
         self.capture = tk.BooleanVar()
         ttk.Style().configure("Treeview", rowheight=27)
         tk.Label(root, textvariable=self.latest, bg="#10243a", fg="#74e4c4",
                  font=("Segoe UI", 14, "bold"), anchor="w", padx=16, pady=14).pack(fill="x")
         top = ttk.Frame(root, padding=10)
         top.pack(fill="x")
-        ttk.Label(top, textvariable=self.state, font=("Segoe UI", 10, "bold")).pack(side="left")
-        ttk.Button(top,text="FIDO • Hello • Digi",command=lambda:diagnostics.show(self)).pack(side="right",padx=5)
-        ttk.Button(top, text="Folder danych", command=lambda: os.startfile(DATA)).pack(side="right")
+        top.columnconfigure(0, weight=1)
+        ttk.Label(top, textvariable=self.state, font=("Segoe UI", 10, "bold"),
+                  wraplength=390).grid(row=0, column=0, sticky="w", padx=(0, 8))
+        for col, (label, action) in enumerate((
+                ("Diagnostyka localhost", self.open_loopback),
+                ("FIDO • Hello • Digi", lambda: diagnostics.show(self)),
+                ("Folder danych", lambda: os.startfile(DATA))), start=1):
+            top.columnconfigure(col, uniform="top-actions")
+            button = ttk.Button(top, text=label, command=action)
+            button.grid(row=0, column=col, sticky="ew", padx=2, ipady=3)
+            if col == 1:
+                self.localhost_button = button
         ttk.Label(root, textvariable=self.health, padding=(12, 0)).pack(fill="x")
         association = ttk.Frame(root)
         association.pack(fill="x", padx=12)
@@ -83,11 +94,13 @@ class App:
         book.add(library, text="   Biblioteka emulacji   ")
         bar = ttk.Frame(live)
         bar.pack(fill="x", pady=(0, 8))
-        for title, action in [("Backup driver", self.export_driver), ("Zapisz profil", self.profile),
-                              ("Auto COM", self.auto_com), ("●  Record", self.record), ("■  Stop", self.stop)]:
-            ttk.Button(bar, text=title, command=action).pack(side="left", padx=3)
-        ttk.Checkbutton(bar, text="COM • RX/TX", variable=self.capture).pack(side="left", padx=6)
-        ttk.Checkbutton(bar, text="Śledź ostatnie", variable=self.follow).pack(side="right")
+        for col, (title, action) in enumerate([
+                ("Backup driver", self.export_driver), ("Zapisz profil", self.profile),
+                ("Auto COM", self.auto_com), ("●  Record", self.record), ("■  Stop", self.stop)]):
+            bar.columnconfigure(col, weight=1, uniform="device-actions")
+            ttk.Button(bar, text=title, command=action).grid(row=0, column=col, sticky="ew", padx=2, ipady=3)
+        ttk.Checkbutton(bar, text="COM • RX/TX", variable=self.capture).grid(row=1, column=0, columnspan=2, sticky="w", pady=(5, 0))
+        ttk.Checkbutton(bar, text="Śledź ostatnie", variable=self.follow).grid(row=1, column=3, columnspan=2, sticky="e", pady=(5, 0))
         serial_bar = ttk.Frame(live)
         serial_bar.pack(fill="x", pady=(0,8))
         ttk.Label(serial_bar, text="Polecenie COM").pack(side="left")
@@ -99,40 +112,52 @@ class App:
         ttk.Button(serial_bar, text="Wyślij TX…", command=self.send).pack(side="left", padx=5)
         filters = ttk.Frame(live)
         filters.pack(fill="x",pady=(0,5))
-        self.classes = ttk.Combobox(filters,state="readonly",width=35,values=["Wszystkie klasy"])
+        filters.columnconfigure(0, weight=1)
+        filters.columnconfigure(1, weight=1)
+        self.classes = ttk.Combobox(filters,state="readonly",width=26,values=["Wszystkie klasy"])
         self.classes.current(0)
-        self.classes.pack(side="left")
+        self.classes.grid(row=0, column=0, sticky="ew", padx=(0, 3))
         self.classes.bind("<<ComboboxSelected>>",lambda _:self.render())
         self.query = tk.StringVar()
         self.bus_filter=ttk.Combobox(filters,state="readonly",width=18,values=["Wszystkie typy","USB","USB CD/DVD","Hub USB","Czytnik kart","Wirtualne","AnywhereUSB","FIDO HID","Z adresem MAC"])
         self.bus_filter.current(0)
-        self.bus_filter.pack(side="left",padx=3)
+        self.bus_filter.grid(row=0, column=1, sticky="ew", padx=3)
         self.bus_filter.bind("<<ComboboxSelected>>",lambda _:self.render())
-        ttk.Label(filters,text="Szukaj").pack(side="left",padx=5)
-        ttk.Entry(filters,textvariable=self.query).pack(side="left",fill="x",expand=True)
-        self.query.trace_add("write",lambda *_:self.render())
         self.issues = tk.BooleanVar()
-        ttk.Checkbutton(filters,text="Błędy / bez klasy",variable=self.issues,command=self.render).pack(side="left",padx=4)
-        ttk.Button(filters,text="Szczegóły", command=self.properties).pack(side="left")
-        self.tree = ttk.Treeview(live, columns=("name","type","port","serial","mac","status","date"),
+        ttk.Checkbutton(filters,text="Błędy / bez klasy",variable=self.issues,command=self.render).grid(row=0, column=2, sticky="w", padx=4)
+        ttk.Button(filters,text="Szczegóły", command=self.properties).grid(row=0, column=3, sticky="ew", padx=(4, 0))
+        search = ttk.Frame(filters)
+        search.grid(row=1, column=0, columnspan=4, sticky="ew", pady=(5, 0))
+        search.columnconfigure(1, weight=1)
+        ttk.Label(search,text="Szukaj").grid(row=0, column=0, padx=(0, 6))
+        ttk.Entry(search,textvariable=self.query).grid(row=0, column=1, sticky="ew")
+        self.query.trace_add("write",lambda *_:self.render())
+        table_panel = ttk.Frame(live)
+        table_panel.pack(fill="both", expand=True)
+        table_panel.rowconfigure(0, weight=1)
+        table_panel.columnconfigure(0, weight=1)
+        self.tree = ttk.Treeview(table_panel, columns=("name","type","port","serial","mac","status","date"),
                                  show="headings", selectmode="browse", height=7)
         for key, label, width in zip(self.tree["columns"], ["Urządzenie","Klasa","Port","S/N USB","MAC","Stan","Podłączono"],
                                      [224, 212, 54, 100, 145, 60, 142]):
             self.tree.heading(key, text=label)
-            self.tree.column(key, width=width, minwidth=45)
-        scroll = ttk.Scrollbar(live, command=self.tree.yview)
-        scroll.pack(side="right", fill="y")
-        self.tree.configure(yscrollcommand=scroll.set)
-        self.tree.pack(fill="both", expand=True)
+            self.tree.column(key, width=width, minwidth=45, stretch=key == "name")
+        scroll = ttk.Scrollbar(table_panel, orient="vertical", command=self.tree.yview)
+        horizontal = ttk.Scrollbar(table_panel, orient="horizontal", command=self.tree.xview)
+        self.tree.configure(yscrollcommand=scroll.set, xscrollcommand=horizontal.set)
+        self.tree.grid(row=0, column=0, sticky="nsew")
+        scroll.grid(row=0, column=1, sticky="ns")
+        horizontal.grid(row=1, column=0, sticky="ew")
         self.tree.bind("<<TreeviewSelect>>", self.details)
         self.tree.bind("<Double-1>",lambda _:self.properties())
         ttk.Label(live, textvariable=self.detail, wraplength=800, padding=6).pack(fill="x")
         actions = ttk.Frame(library)
         actions.pack(fill="x")
-        for label, fn in [("Odśwież", self.refresh), ("Odtwórz", self.start_play),
+        for col, (label, fn) in enumerate([("Odśwież", self.refresh), ("Odtwórz", self.start_play),
                           ("Emuluj RX przez TCP", lambda: self.start_play(True)),
-                          ("Stop", self.stop), ("Eksport JSONL", self.copy), ("Zapisz RX .bin", self.binary)]:
-            ttk.Button(actions, text=label, command=fn).pack(side="left", padx=3)
+                          ("Stop", self.stop), ("Eksport JSONL", self.copy), ("Zapisz RX .bin", self.binary)]):
+            actions.columnconfigure(col, weight=1, uniform="library-actions")
+            ttk.Button(actions, text=label, command=fn).grid(row=0, column=col, sticky="ew", padx=2, ipady=3)
         more = ttk.Frame(library)
         more.pack(fill="x", pady=6)
         ttk.Button(more, text="Podgląd HEX / ASCII", command=self.preview).pack(side="left", padx=3)
@@ -149,13 +174,27 @@ class App:
         self.panel = Panel(self, book, DATA)
         self.profiles = Profiles(self,book,DATA)
         self.drives = Drives(self,book,DATA)
-        self.log = tk.Text(root, height=6, bg="#10243a", fg="#dbebfa", state="disabled", font=("Consolas", 10))
-        self.log.pack(fill="x", padx=10, pady=(0,10))
+        log_panel = ttk.LabelFrame(root, text="Dziennik zdarzeń", padding=4)
+        log_panel.pack(fill="x", padx=10, pady=(0,10))
+        log_panel.columnconfigure(0, weight=1)
+        self.log = tk.Text(log_panel, height=5, bg="#10243a", fg="#dbebfa", state="disabled",
+                           font=("Consolas", 10), wrap="word")
+        log_scroll = ttk.Scrollbar(log_panel, orient="vertical", command=self.log.yview)
+        self.log.configure(yscrollcommand=log_scroll.set)
+        self.log.grid(row=0, column=0, sticky="ew")
+        log_scroll.grid(row=0, column=1, sticky="ns")
         self.refresh()
-        self.root.after(500,self.read_macs)
-        self.poll()
-        self.pump()
+        if not test:
+            self.root.after(500,self.read_macs)
+            self.poll()
+            self.pump()
         root.protocol("WM_DELETE_WINDOW", self.quit)
+
+    def open_loopback(self, storage_path=None):
+        if self.loopback is not None and self.loopback.window.winfo_exists():
+            self.loopback.window.lift()
+            return
+        self.loopback = LoopbackWindow(self.root, storage_path=storage_path)
 
     def note(self, text):
         self.log.config(state="normal")
@@ -653,6 +692,8 @@ class App:
         if self.video.busy:
             self.video.closing = True
             return
+        if self.loopback is not None and self.loopback.window.winfo_exists():
+            self.loopback.close()
         self.root.destroy()
 
 
@@ -675,6 +716,53 @@ if __name__ == "__main__":
             import traceback
             DATA.mkdir(parents=True, exist_ok=True)
             (DATA / "inventory-test-error.txt").write_text(traceback.format_exc(),encoding="utf8")
+            sys.exit(1)
+        sys.exit(0)
+    if sys.argv[1:] == ["--test-localhost"]:
+        try:
+            import tempfile
+            import time
+            with tempfile.TemporaryDirectory() as directory:
+                DATA = Path(directory)
+                SESSIONS = DATA / "sessions"
+                root = tk.Tk()
+                app = App(root, test=True)
+                root.geometry("920x740")
+                root.update()
+                # Verify the integrated button and the horizontally scrollable device grid.
+                assert app.localhost_button.winfo_width() >= 100
+                assert app.localhost_button.winfo_rootx() + app.localhost_button.winfo_width() <= root.winfo_rootx() + root.winfo_width()
+                assert app.tree.cget("xscrollcommand")
+                app.open_loopback(storage_path=DATA / "test-lab.sqlite3")
+                root.update()
+                assert len(app.loopback.tabs.tabs()) == 4
+                app.loopback.start_probe()
+                deadline = time.monotonic() + 12
+                while app.loopback.probe_busy and time.monotonic() < deadline:
+                    root.update()
+                    time.sleep(.05)
+                assert not app.loopback.probe_busy and len(app.loopback.probes) == 4
+                assert all(row["status"] == "pass" or
+                           (row["family"] == "IPv6" and row["status"] == "unavailable")
+                           for row in app.loopback.probes)
+                lab = app.loopback.lab
+                lab.delay.set("0")
+                lab.start()
+                assert lab.server.running
+                lab.scenario()
+                deadline = time.monotonic() + 12
+                while lab.busy and time.monotonic() < deadline:
+                    root.update()
+                    time.sleep(.05)
+                assert not lab.busy and lab.scenario_result["success"]
+                assert len(lab.history.items) == 1
+                app.quit()
+                assert not lab.server.running
+        except Exception:
+            import traceback
+            path = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "USB_Monitor"
+            path.mkdir(parents=True, exist_ok=True)
+            (path / "localhost-test-error.txt").write_text(traceback.format_exc(), encoding="utf8")
             sys.exit(1)
         sys.exit(0)
     if sys.argv[1:] == ["--test-video"]:

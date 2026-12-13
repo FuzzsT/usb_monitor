@@ -37,6 +37,14 @@ jobs:
             Get-Content "$env:LOCALAPPDATA\USB_Monitor\inventory-test-error.txt" -ErrorAction Continue
             throw "Device inventory test failed with exit code $($p.ExitCode)"
           }
+      - name: Test integrated localhost diagnostics and LAB
+        timeout-minutes: 2
+        run: |
+          $p = Start-Process -FilePath .\dist\USB_Monitor.exe -ArgumentList '--test-localhost' -Wait -PassThru
+          if ($p.ExitCode -ne 0) {
+            Get-Content "$env:LOCALAPPDATA\USB_Monitor\localhost-test-error.txt" -ErrorAction Continue
+            throw "Localhost test failed with exit code $($p.ExitCode)"
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: USB_Monitor-Windows-x64

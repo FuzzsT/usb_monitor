@@ -1,10 +1,29 @@
-# USB Monitor 1.6
+# USB Monitor 1.7
 
 Polski monitor USB dla Windows 10/11 x64. Dane pozostają na komputerze.
 
 ## Start
 
 Po udanej kompilacji pobierz USB_Monitor-Windows-x64 z sekcji Artifacts w zakładce Actions, rozpakuj i uruchom USB_Monitor.exe. Alternatywnie pobierz źródła, rozpakuj ZIP i uruchom START.bat. Wersja źródłowa wymaga Python 3.11+ z Tk i launcherem py. Dla źródeł użyj Python 3.12 x64, wykonaj `py -3 -m pip install -r requirements.txt` i `build-camera.bat` (Visual Studio z C++ i Windows SDK). Wymagany jest Windows PowerShell z modułem PnpDevice.
+
+## USB Monitor 1.7 — diagnostyka localhost
+
+Przycisk **Diagnostyka localhost** na górnym pasku otwiera wspólne okno
+diagnostyczne (to samo co w USB Emulator). Dostępne są:
+- migawki TCP/UDP dla IPv4 i IPv6, PID, nazwy procesów, filtry i historia zmian;
+- test PING/PONG na własnych portach loopback, odrębnych od wykrytych usług;
+- symulator własnego protokołu LAB, scenariusze, edytor oraz historia testów
+  z lokalnym zapisem SQLite i eksportem JSON/CSV.
+
+Migawki nie zawierają treści pakietów, a krótko trwające połączenia mogą
+nie zostać wykryte. Wildcard (0.0.0.0 / ::) nie oznacza nasłuchu wyłącznie
+na localhost. Symulator nie odwzorowuje protokołu konkretnego producenta.
+Zamknięcie okna diagnostycznego kończy serwer LAB; zamknięcie monitora
+zamyka również diagnostykę. Historia LAB korzysta ze wspólnej bazy
+%LOCALAPPDATA%\USB_Emulator\lab-history.sqlite3.
+
+Pasek akcji i filtry urządzeń mają nowy układ; tabela urządzeń posiada
+pionowy i poziomy pasek przewijania, a dziennik zdarzeń własny przewijany panel.
 
 ## USB Monitor 1.6
 
