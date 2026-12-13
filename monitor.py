@@ -353,8 +353,10 @@ class App:
             current=(self.devices or {}).get(d["id"],{})
             if cancel.is_set() or not compatible(d,current):
                 return self.note("Anulowano lub zmieniono urządzenie.")
+            if not any(row[3] for row in ranked):
+                return self.note("Auto COM: 0 B — brak danych podczas nasłuchu. Sprawdź port, sterownik i czy urządzenie nadaje.")
             if best<75 or n<12:
-                return self.note("Brak wiarygodnego tekstu. Użyj Record i podaj parametry ręcznie.")
+                return self.note("Auto COM: odebrano dane binarne lub niejednoznaczne. Użyj Record z parametrami producenta.")
             ambiguity = len(ranked)>1 and best-ranked[1][0]<6
             label = "Kilka ustawień daje podobny wynik." if ambiguity else "Wynik szacunkowy."
             if not messagebox.askyesno("Auto COM",f"{d['port']} • {mode} • {encoding} • {n} B\n{label}\nOtworzyć i rozpocząć nagrywanie?",default="no"):
