@@ -1,6 +1,6 @@
 # USB Monitor 1.6
 
-Polski monitor USB dla Windows 10/11 x64. Dane pozostają na komputerze.
+Polski monitor USB dla Windows 10/11 x64 oraz x86. Dane pozostają na komputerze.
 
 ## Start
 
@@ -85,7 +85,7 @@ Najpierw połącz się w Windows, aby utworzyć profil. W zakładce sieci klikni
 
 ## PCAP z Ethernetu i USB
 
-- Sieć wymaga [Npcap](https://npcap.com/) x64. Wybierz fizyczną kartę, sprawdź GUID i kliknij „PCAP sieci”. Zapis ramek Ethernet widzianych przez host, bez trybu promiscuous. Dla Wi-Fi to ruch interfejsu po konwersji do Ethernetu. Nie jest to zapis radiowy 802.11.
+- Sieć wymaga [Npcap](https://npcap.com/) zgodnego z architekturą programu. Wybierz fizyczną kartę, sprawdź GUID i kliknij „PCAP sieci”. Zapis ramek Ethernet widzianych przez host, bez trybu promiscuous. Dla Wi-Fi to ruch interfejsu po konwersji do Ethernetu. Nie jest to zapis radiowy 802.11.
 - USB wymaga [USBPcap](https://desowin.org/usbpcap/) z USBPcapCMD.exe i odpowiednich uprawnień. „Źródła USBPcap” → wybór kontrolera i adresu → „PCAP USB”. Nagrywaj tylko własny sprzęt testowy. Nie wybieraj urządzeń z danymi wrażliwymi. Po przepięciu odśwież źródła i nagraj nową sesję. Plik obejmuje transfery URB na wybranym adresie, bez gwarancji zapisania początkowej enumeracji i końcówki bufora przy Stop.
 - Jedna sesja PCAP naraz. Limit ok. 1 GiB lub 30 minut. Po „Stop PCAP” sprawdź liczbę pakietów, skrócenia oraz dla sieci zgłoszone straty. Pliki w %LOCALAPPDATA%\USB_Monitor\captures. Zapis zawiera jawne dane ruchu. Nie publikuj plików bez przeglądu. Kontrola struktury nie dowodzi kompletności sesji.
 - Do nauki na ROBE Pointe użyj wydzielonego przewodowego stanowiska i właściwego [ROBE Uploader, TB54 §6.1](https://www.robe.cz/res/downloads/tech_bulletins/TB54_ROBE_Uploader_manual_EN.pdf). Sprawdź zgodność wersji systemu wyświetlacza i konkretnej oprawy. Zacznij od rejestracji samego wykrywania urządzeń. Wybierz tę samą kartę w obu programach, rozpocznij PCAP przed wyszukiwaniem, zakończ po odpowiedzi i sprawdź w Wireshark oba kierunki ruchu oraz czas. Plik PCAP nie jest firmware. Do aktualizacji korzystaj wyłącznie z oprogramowania i procedury producenta. [Instrukcja Pointe](https://www.robe.cz/res/downloads/user_manuals/User_manual_Robin_Pointe.pdf) opisuje również ścieżkę DMX.
@@ -149,3 +149,11 @@ Test zbudowanego EXE: `USB_Monitor.exe --test-artnet` (kod 0 po powodzeniu; bł�
 - **Analizuj ZIP diagnostyczny** odczytuje ograniczone metadane archiwum bez rozpakowywania plików i bez odtwarzania pakietów. Raportuje profile PnP, dostępne sesje RX/TX, wykryte pliki USBPcap oraz deklarowane statystyki. Pomija numery seryjne. Profil PnP bez danych nie jest sesją komunikacyjną.
 - **Porównaj raporty gniazd JSON** odczytuje dwa raporty zawierające listę `rows`. Porównuje lokalne gniazda UDP 6454 i ich właścicieli, nie łączy się z procesami. Stan BOUND nie potwierdza transmisji ArtDMX.
 - Jeśli UDP 6454 jest już otwarty przez kontroler oświetlenia, użyj drugiego komputera do odbioru Art-Net. Nie zatrzymuj kontrolera i nie wymuszaj współdzielenia portu.
+
+## Wydania 1.7.2 — monitor i emulator x64/x86
+
+- GitHub Actions buduje matrycę x64 i x86: **USB_Monitor** i osobny **USB_Emulator** na każdą architekturę, z weryfikacją nagłówków PE wszystkich EXE.
+- Emulator to samodzielny tester lokalny, oferujący odtwarzanie własnych nagrań RX/TX przez TCP lub istniejącą parę com0com oraz syntetyczny test PING/PONG i Art-Net loopback. Nie implementuje autoryzacji własnościowych urządzeń ani pełnego USB.
+- Pakiety przenośne zawierają oba EXE i instrukcję. Test w terminalu: `USB_Emulator-x64.exe --self-test` (analogicznie dla x86). Kod 0 oznacza poprawny test lokalny, nie podłączenie fizycznego sprzętu.
+- x86 ma wyłączone OBS Virtual Camera z powodu braku oficjalnego win32 wheel pyvirtualcam 0.14.0; lokalny podgląd, zapis i odtwarzanie AVI pozostają dostępne. Wymaga odpowiedniego Npcap/sterowników. Aparat fizyczny i instalacja na natywnym Windows 32-bit wymagają osobnego testu.
+- Workflow publikuje prerelease z gałęzi rozwojowej po sukcesie obu architektur; stabilne wydanie publikuje tag `v<wersja>`. Przed scaleniem lub produkcyjnym wdrożeniem sprawdź sprzęt fizyczny.

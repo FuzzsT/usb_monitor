@@ -106,7 +106,7 @@ def verify(path):
 def capture(adapter, path, stop, report):
     dll = Path(os.environ["SystemRoot"]) / "System32" / "Npcap" / "wpcap.dll"
     if not dll.is_file():
-        raise RuntimeError("Zainstaluj Npcap dla Windows x64, np. z instalatorem Wireshark.")
+        raise RuntimeError("Zainstaluj Npcap zgodny z architekturą programu, np. z instalatorem Wireshark.")
     api = c.CDLL(str(dll))
     ptr = c.c_void_p
     def function(name, result, *args):
@@ -168,10 +168,13 @@ def capture(adapter, path, stop, report):
 
 
 def usbtool():
-    for sub in ("USBPcap","Wireshark/extcap","Wireshark"):
-        path = Path(os.environ["ProgramFiles"]) / sub / "USBPcapCMD.exe"
-        if path.is_file():
-            return str(path)
+    for base in dict.fromkeys(os.environ.get(key) for key in ("ProgramFiles", "ProgramW6432", "ProgramFiles(x86)")):
+        if not base:
+            continue
+        for sub in ("USBPcap","Wireshark/extcap","Wireshark"):
+            path = Path(base) / sub / "USBPcapCMD.exe"
+            if path.is_file():
+                return str(path)
     raise RuntimeError("Zainstaluj USBPcap z USBPcapCMD.exe w Program Files i uruchom ponownie Windows.")
 
 
