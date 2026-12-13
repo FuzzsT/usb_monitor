@@ -30,6 +30,7 @@ class Panel:
         self.layout = root / "screens.json"
         self.nics, self.usb = [], []
         self.pending = self.active = False
+        self.usb_pending = False
         self.seen = set()
         self.book = book
         self.page = page = ttk.Frame(book, padding=8)
@@ -172,21 +173,30 @@ class Panel:
             self.app.worker(lambda:network.analyze_usb(Path(name)),self.notify,self.notify)
 
     def find_usb(self):
+        if self.usb_pending:
+            return self.notify("Wyszukiwanie USBPcap już trwa.")
         if self.active:
             return self.notify("Zatrzymaj PCAP przed odświeżeniem źródeł.")
         self.book.select(self.page)
         self.device.set('')
         self.device['values'] = ()
         self.usb = []
+        self.usb_pending = True
         self.status.set('Wyszukiwanie adresów USBPcap…')
         def done(items):
+            self.usb_pending = False
             self.usb = items
             self.device.set("")
             self.device["values"] = [f"{hub} • USB address {addr} • {name}" for hub,addr,name in items]
             self.status.set("Wybierz adres sprzętu USB" if items else "Brak urządzeń USBPcap")
-        self.app.worker(network.usbchoices,done,self.notify)
+        def failed(error):
+            self.usb_pending = False
+            self.notify(error)
+        self.app.worker(network.usbchoices,done,failed)
 
     def start(self,usb):
+        if usb and self.usb_pending:
+            return self.notify("Poczekaj na zakończenie wyszukiwania USBPcap.")
         if self.app.rec or self.app.play or self.app.probing or self.app.video.busy:
             return self.notify("Zatrzymaj poprzednią sesję Record, Replay, Auto COM lub Video.")
         if self.active:
