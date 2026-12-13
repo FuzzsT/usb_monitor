@@ -1,7 +1,10 @@
 """Read-only inventory of localhost TCP/UDP endpoints; no packet payloads."""
 from datetime import datetime, timezone
+from collections import defaultdict, deque
+import errno
 import ipaddress
 import socket
+import time
 
 import psutil
 
@@ -82,3 +85,125 @@ def matching_rows(report, query="", protocol="Wszystkie", include_wildcard=True)
             if (include_wildcard or row["scope"] != "wildcard")
             and (protocol == "Wszystkie" or row["protocol"] == protocol)
             and (not query or query in " ".join(str(v) for v in row.values()).casefold())]
+
+
+def _row_key(row):
+    return tuple(row[k] for k in ("protocol", "family", "local", "remote", "scope", "pid"))
+
+
+def diff_snapshots(previous, current):
+    """Compare observed rows, preserving multiplicity and treating metadata changes separately."""
+    if previous is None:
+        return []
+    before, after = defaultdict(list), defaultdict(list)
+    for row in previous["rows"]:
+        before[_row_key(row)].append(row)
+    for row in current["rows"]:
+        after[_row_key(row)].append(row)
+    events = []
+
+    def emit(kind, old, new):
+        events.append(dict(observed_at=current["observed_at"], kind=kind, before=old, after=new))
+
+    for key in sorted(before.keys() | after.keys(), key=repr):
+        old = list(before[key])
+        new = list(after[key])
+        remaining = []
+        for row in old:
+            if row in new:
+                new.remove(row)
+            else:
+                remaining.append(row)
+        for old_row, new_row in zip(remaining, new):
+            emit("changed", old_row, new_row)
+        for row in remaining[len(new):]:
+            emit("disappeared", row, None)
+        for row in new[len(remaining):]:
+            emit("appeared", None, row)
+    return events
+
+
+class History:
+    def __init__(self, limit=1000):
+        if limit < 1:
+            raise ValueError("History limit must be positive")
+        self.events = deque(maxlen=limit)
+        self.previous = None
+        self.dropped = 0
+
+    def observe(self, report):
+        changes = diff_snapshots(self.previous, report)
+        self.previous = report
+        self.dropped += max(0, len(self.events) + len(changes) - self.events.maxlen)
+        self.events.extend(changes)
+        return changes
+
+    def clear(self):
+        """Retain the latest baseline, clear only displayed history."""
+        self.events.clear()
+        self.dropped = 0
+
+
+def _read_exact(sock, length):
+    data = bytearray()
+    while len(data) < length:
+        chunk = sock.recv(length - len(data))
+        if not chunk:
+            raise OSError("Unexpected TCP EOF")
+        data.extend(chunk)
+    return bytes(data)
+
+
+def self_test(family, protocol):
+    """Exercise only sockets owned by this test, bound on an OS-assigned loopback port."""
+    if family not in (socket.AF_INET, socket.AF_INET6) or protocol not in ("TCP", "UDP"):
+        raise ValueError("Unsupported loopback test")
+    host = "127.0.0.1" if family == socket.AF_INET else "::1"
+    kind = socket.SOCK_STREAM if protocol == "TCP" else socket.SOCK_DGRAM
+    message = b"USBMON-LAB-PING-v1"
+    response = b"USBMON-LAB-PONG-v1"
+    row = dict(family="IPv4" if family == socket.AF_INET else "IPv6",
+               protocol=protocol, address=host, port=None, status="error", elapsed_ms=None, detail="")
+    start = time.perf_counter()
+    unsupported = {errno.EAFNOSUPPORT, errno.EPROTONOSUPPORT, errno.EADDRNOTAVAIL, 10047, 10043, 10049}
+    try:
+        with socket.socket(family, kind) as server:
+            server.settimeout(1)
+            server.bind((host, 0))
+            row["port"] = server.getsockname()[1]
+            if protocol == "TCP":
+                server.listen(1)
+            with socket.socket(family, kind) as client:
+                client.settimeout(1)
+                client.connect(server.getsockname())
+                if protocol == "TCP":
+                    with server.accept()[0] as peer:
+                        peer.settimeout(1)
+                        client.sendall(message)
+                        if _read_exact(peer, len(message)) != message:
+                            raise OSError("Unexpected TCP request")
+                        peer.sendall(response)
+                        actual = _read_exact(client, len(response))
+                else:
+                    client.send(message)
+                    actual_request, peer = server.recvfrom(1024)
+                    if actual_request != message or peer != client.getsockname():
+                        raise OSError("Unexpected UDP request")
+                    server.sendto(response, peer)
+                    actual = client.recv(1024)
+                if actual != response:
+                    raise OSError("Unexpected response")
+        row.update(status="pass", detail="PING / PONG")
+    except OSError as exc:
+        # Only unavailable address/protocol errors before bind are treated as unsupported.
+        if row["port"] is None and (exc.errno in unsupported or getattr(exc, "winerror", None) in unsupported):
+            row["status"] = "unavailable"
+        row["detail"] = str(exc)
+    row["elapsed_ms"] = round((time.perf_counter() - start) * 1000, 2)
+    return row
+
+
+def self_test_all():
+    return [self_test(family, protocol)
+            for family in (socket.AF_INET, socket.AF_INET6)
+            for protocol in ("TCP", "UDP")]

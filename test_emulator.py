@@ -156,3 +156,52 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(diag.matching_rows(report, protocol="UDP", include_wildcard=False)), 1)
         self.assertEqual(diag.matching_rows(report, "1012")[0]["process"], "")
         self.assertIn("+00:00", report["observed_at"])
+
+
+    def test_loopback_history_delta_and_limit(self):
+        from loopback_diag import History
+        first = dict(protocol="TCP", family="IPv4", local="127.0.0.1:12000",
+                     remote="127.0.0.1:12001", scope="loopback", pid=9,
+                     state="ESTABLISHED", process="demo.exe")
+        updated = dict(first, state="CLOSE_WAIT")
+        added = dict(first, local="127.0.0.1:12002")
+        def report(rows, stamp):
+            return dict(rows=rows, observed_at=stamp)
+        h = History(limit=2)
+        self.assertEqual(h.observe(report([first], "t0")), [])
+        self.assertEqual(h.observe(report([first], "t1")), [])
+        changes = h.observe(report([updated, added], "t2"))
+        self.assertEqual({e["kind"] for e in changes}, {"changed", "appeared"})
+        change = next(e for e in changes if e["kind"] == "changed")
+        self.assertEqual((change["before"], change["after"]), (first, updated))
+        self.assertEqual(change["observed_at"], "t2")
+        self.assertEqual(h.observe(report([added], "t3"))[0]["kind"], "disappeared")
+        self.assertEqual((len(h.events), h.dropped), (2, 1))
+        h.clear()
+        self.assertEqual((len(h.events), h.dropped), (0, 0))
+        self.assertEqual(h.observe(report([added], "t4")), [])
+
+    def test_loopback_history_duplicate_rows(self):
+        from loopback_diag import diff_snapshots
+        row = dict(protocol="UDP", family="IPv4", local="127.0.0.1:12345",
+                   remote="", scope="loopback", pid=8, state="BOUND", process="demo.exe")
+        before = dict(rows=[row, row], observed_at="t0")
+        after = dict(rows=[row], observed_at="t1")
+        events = diff_snapshots(before, after)
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["kind"], "disappeared")
+        self.assertEqual(events[0]["before"], row)
+
+    def test_isolated_tcp_udp_self_tests(self):
+        from loopback_diag import self_test_all
+        reports = self_test_all()
+        self.assertEqual(len(reports), 4)
+        for row in reports:
+            with self.subTest(ip=row["family"], protocol=row["protocol"]):
+                if row["family"] == "IPv6" and row["status"] == "unavailable":
+                    self.assertIsNone(row["port"])
+                    continue
+                self.assertEqual(row["status"], "pass", row)
+                self.assertIn(row["address"], ("127.0.0.1", "::1"))
+                self.assertGreater(row["port"], 0)
+                self.assertGreaterEqual(row["elapsed_ms"], 0)

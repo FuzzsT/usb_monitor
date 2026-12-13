@@ -460,6 +460,20 @@ def main():
                 root.update()
                 assert app.loopback.window.winfo_exists()
                 assert len(app.loopback.table['columns']) == 8
+                assert len(app.loopback.tabs.tabs()) == 3
+                assert len(app.loopback.history_table['columns']) == 7
+                assert len(app.loopback.probe_table['columns']) == 7
+                app.loopback.start_probe()
+                deadline = time.monotonic() + 12
+                while app.loopback.probe_busy and time.monotonic() < deadline:
+                    root.update()
+                    time.sleep(.05)
+                assert not app.loopback.probe_busy
+                assert len(app.loopback.probes) == 4
+                assert all(row["status"] == "pass" or
+                           (row["family"] == "IPv6" and row["status"] == "unavailable")
+                           for row in app.loopback.probes)
+                assert len(app.loopback.probe_table.get_children()) == 4
                 app.loopback.close()
                 assert running(EXE.name)
                 sample = folder / "test.avi"

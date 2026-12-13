@@ -22,7 +22,21 @@ Widać TCP/UDP, IPv4/IPv6, adresy, porty, stan, PID i nazwę procesu (jeśli dos
 Obejmuje 127.0.0.0/8, ::1 i adresy IPv4 mapowane w IPv6. Wildcard 0.0.0.0 / :: jest oznaczony osobno:
 taki nasłuch może obsługiwać również ruch poza localhost. Można go ukryć.
 Wyszukiwanie działa po porcie, nazwie procesu, PID i adresie. Auto co 3 s odświeża migawkę;
-eksport JSON zapisuje pełną ostatnią migawkę, niezależnie od filtrów.
+eksport JSON zapisuje pełną ostatnią migawkę, niezależnie od filtrów, wraz z historią i wynikiem testów (schema 2).
 Brak nazwy procesu oznacza brak informacji lub dostępu, nie brak procesu.
 Nie jest to nagrywanie pakietów ani odtwarzanie protokołu urządzenia; migawka nie widzi wszystkich
 krótkotrwałych połączeń. Odtwarzanie własnego protokołu wymaga nagrania lub specyfikacji jego interfejsu.
+
+### Historia zmian i test lokalny
+
+Zakładka Historia zmian porównuje kolejne migawki; rejestruje pojawienie się,
+zniknięcie lub zmianę stanu/metadanych gniazda. Pierwszy odczyt ustala punkt
+odniesienia. Historia jest w pamięci, ma limit 1000 zmian i licznik usuniętych
+najstarszych zdarzeń. Wyczyść historię nie resetuje punktu odniesienia.
+Odczyty mogą pomijać krótkotrwałe gniazda, więc nie są pełnym logiem sieci.
+
+Zakładka Test TCP / UDP wykonuje cztery niezależne testy PING/PONG (TCP/UDP × IPv4/IPv6)
+na własnych portach przydzielonych przez Windows, związanych z 127.0.0.1 lub ::1.
+Pokazuje PASS, BŁĄD lub NIEDOSTĘPNE oraz czas całej operacji (nie sam RTT).
+Brak IPv6 może oznaczać niedostępność, a nie awarię IPv4.
+Nie wysyła komend do wykrytych urządzeń i nie przejmuje istniejących portów.
