@@ -124,6 +124,74 @@ def diff_snapshots(previous, current):
     return events
 
 
+MAX_IMPORT_BYTES = 16 * 1024 * 1024
+MAX_IMPORT_ROWS = 20000
+
+
+def validated_snapshot(value):
+    """Normalize exported endpoint metadata; never trust derived changes from a file."""
+    if not isinstance(value, dict) or not isinstance(value.get("rows"), list):
+        raise ValueError("Nieprawidłowy format migawki")
+    if len(value["rows"]) > MAX_IMPORT_ROWS:
+        raise ValueError(f"Przekroczono limit {MAX_IMPORT_ROWS} wpisów w migawce")
+    stamp = value.get("observed_at")
+    if not isinstance(stamp, str) or len(stamp) > 64:
+        raise ValueError("Brak poprawnego czasu migawki")
+    try:
+        dt = datetime.fromisoformat(stamp)
+        if dt.utcoffset() is None:
+            raise ValueError("Czas migawki musi zawierać strefę czasową")
+        dt.astimezone()
+    except (ValueError, OverflowError, OSError) as exc:
+        raise ValueError("Nieprawidłowy czas migawki") from exc
+    rows = []
+    for i, source in enumerate(value["rows"], 1):
+        if not isinstance(source, dict):
+            raise ValueError(f"Wpis {i}: oczekiwano obiektu")
+        row = {}
+        for key, limit in (("protocol", 8), ("family", 8), ("local", 128), ("remote", 128),
+                           ("state", 64), ("scope", 16), ("process", 512)):
+            val = source.get(key)
+            if not isinstance(val, str) or len(val) > limit or any(ord(c) < 32 or 0xD800 <= ord(c) <= 0xDFFF for c in val):
+                raise ValueError(f"Wpis {i}: nieprawidłowe pole {key}")
+            row[key] = val
+        if row["protocol"] not in ("TCP", "UDP") or row["family"] not in ("IPv4", "IPv6"):
+            raise ValueError(f"Wpis {i}: nieznany protokół lub rodzina adresów")
+        if row["scope"] not in ("loopback", "wildcard") or not row["local"] or not row["state"]:
+            raise ValueError(f"Wpis {i}: brak adresu, stanu lub prawidłowego zakresu")
+        pid = source.get("pid")
+        if "pid" not in source or (pid is not None and (type(pid) is not int or not 0 <= pid <= 2**64 - 1)):
+            raise ValueError(f"Wpis {i}: nieprawidłowy PID")
+        row["pid"] = pid
+        rows.append(row)
+    return dict(schema=1, observed_at=stamp, rows=rows,
+                note="Imported endpoint metadata; original attribution and timestamp are unverified.")
+
+
+def group_changes(events, mode):
+    """Count each delta once, by observed process/PID or local port/protocol/family/scope."""
+    if mode not in ("process", "port"):
+        raise ValueError("Unsupported grouping")
+    groups = {}
+    for event in events:
+        old, new = event["before"], event["after"]
+        row = new or old
+        if mode == "process":
+            name = (new or {}).get("process") or (old or {}).get("process") or ""
+            identity = dict(process=name, pid=row["pid"])
+        else:
+            suffix = row["local"].rpartition(":")[2]
+            port = int(suffix) if suffix.isascii() and suffix.isdigit() and len(suffix) <= 5 else None
+            if port is not None and port > 65535:
+                port = None
+            identity = dict(protocol=row["protocol"], family=row["family"], port=port, scope=row["scope"])
+        key = tuple(identity.values())
+        group = groups.setdefault(key, dict(identity, appeared=0, disappeared=0, changed=0, total=0))
+        group[event["kind"]] += 1
+        group["total"] += 1
+    return sorted(groups.values(), key=lambda row: (-row["total"], repr(row)))
+
+
 class SnapshotComparison:
     """Explicit A/B observations independent of rolling history and filters."""
     def __init__(self):
@@ -160,6 +228,26 @@ class SnapshotComparison:
                 result.append(event)
         return result
 
+    def load_document(self, document):
+        """Accept an AB export, a general localhost export, or one snapshot as A.
+        Validate and recompute in a temporary model so failures leave this model unchanged.
+        """
+        if not isinstance(document, dict):
+            raise ValueError("Oczekiwano obiektu JSON")
+        source = document.get("comparison") if document.get("comparison") is not None else document
+        if not isinstance(source, dict):
+            raise ValueError("Nieprawidłowa sekcja porównania")
+        candidate = SnapshotComparison()
+        if "baseline" in source:
+            candidate.capture("A", validated_snapshot(source["baseline"]))
+            if source.get("after") is not None:
+                candidate.capture("B", validated_snapshot(source["after"]))
+        elif "rows" in source:
+            candidate.capture("A", validated_snapshot(source))
+        else:
+            raise ValueError("Brak migawki A lub raportu porównania")
+        self.baseline, self.after, self.changes = candidate.baseline, candidate.after, candidate.changes
+
     def report(self):
         if self.baseline is None:
             return None
@@ -167,7 +255,8 @@ class SnapshotComparison:
                   for kind in ("appeared", "disappeared", "changed")}
         return deepcopy(dict(schema=1, baseline=self.baseline, after=self.after,
                              complete=self.after is not None, changes=self.changes,
-                             counts=counts,
+                             counts=counts, groups_by_process=group_changes(self.changes, "process"),
+                             groups_by_port=group_changes(self.changes, "port"),
                              note="Temporal association only, not proof of device ownership. "
                                   "Endpoint metadata only; short-lived or inaccessible sockets may be absent."))
 

@@ -755,6 +755,16 @@ if __name__ == "__main__":
                 assert ab.report()["complete"]
                 assert ab.report()["after"] is not None
                 assert len(ab.table["columns"]) == 7
+                saved_ab = ab.report()
+                ab.clear()
+                ab.load_document(saved_ab)
+                assert ab.report()["complete"] and ab.imported
+                ab.view.set("Procesy")
+                assert len(ab.table["columns"]) == 6
+                ab.view.set("Porty lokalne")
+                assert len(ab.table["columns"]) == 8
+                ab.view.set("Szczegóły")
+                assert len(ab.table["columns"]) == 7
                 ab.clear()
                 assert ab.report() is None
                 assert ab.b.instate(["disabled"])

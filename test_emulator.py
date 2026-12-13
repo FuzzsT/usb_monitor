@@ -229,6 +229,49 @@ class Tests(unittest.TestCase):
         comp.clear()
         self.assertIsNone(comp.report())
 
+    def test_snapshot_grouping_and_import(self):
+        from loopback_diag import SnapshotComparison, group_changes, MAX_IMPORT_ROWS
+        row = dict(protocol="TCP", family="IPv4", local="127.0.0.1:12345",
+                   remote="", scope="loopback", pid=8, state="LISTEN", process="demo.exe")
+        peer = dict(row, local="127.0.0.2:12345")
+        v6 = dict(row, family="IPv6", local="[::1]:12345")
+        gone = dict(row, protocol="UDP", state="BOUND", pid=None, process="")
+        a = dict(rows=[row, gone], observed_at="2026-01-01T12:00:00+00:00")
+        b = dict(rows=[dict(row, state="ESTABLISHED"), peer, v6],
+                 observed_at="2026-01-01T12:01:00+00:00")
+        comp = SnapshotComparison()
+        comp.capture("A", a)
+        comp.capture("B", b)
+        report = comp.report()
+        process = report["groups_by_process"]
+        self.assertEqual([(g["pid"], g["total"]) for g in process], [(8, 3), (None, 1)])
+        port = report["groups_by_port"]
+        self.assertEqual(sum(g["total"] for g in port), 4)
+        tcp4 = next(g for g in port if g["protocol"] == "TCP" and g["family"] == "IPv4")
+        self.assertEqual((tcp4["port"], tcp4["appeared"], tcp4["changed"]), (12345, 1, 1))
+        self.assertEqual(group_changes(comp.matching(kind="appeared"), "process")[0]["total"], 2)
+        report["changes"] = []
+        report["counts"] = {"appeared": 9000}
+        report["groups_by_process"] = []
+        imported = SnapshotComparison()
+        imported.load_document({"comparison": report})
+        self.assertEqual(imported.report()["counts"], comp.report()["counts"])
+        self.assertEqual(imported.report()["groups_by_process"], process)
+        original = imported.report()
+        for invalid in ([], {"baseline": a, "after": {"rows": []}}, {"rows": []},
+                        dict(a, rows=[dict(row, pid=True)]), dict(a, rows=[dict(row, scope="other")]),
+                        dict(a, rows=[dict(row, process="bad\x00name")]),
+                        dict(a, rows=[row] * (MAX_IMPORT_ROWS + 1))):
+            with self.subTest(kind=type(invalid).__name__):
+                with self.assertRaises(ValueError):
+                    imported.load_document(invalid)
+                self.assertEqual(imported.report(), original)
+        imported.load_document(a)
+        self.assertFalse(imported.report()["complete"])
+        self.assertEqual(len(imported.report()["baseline"]["rows"]), 2)
+        with self.assertRaises(ValueError):
+            group_changes([], "unknown")
+
     def test_isolated_tcp_udp_self_tests(self):
         from loopback_diag import self_test_all
         reports = self_test_all()
