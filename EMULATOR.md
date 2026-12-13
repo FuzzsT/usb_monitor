@@ -14,3 +14,15 @@ Kreator zapisuje profil w %LOCALAPPDATA%\USB_Emulator\profile.json.
 Kompilacja ze źródeł na Windows z Pythonem 3.12 x64 przez build-emulator.bat.
 
 Przed nagrywaniem w USB Monitor wybierz nazwę aplikacji w górnym pasku. Obok sesji powstanie plik .target.json. Zachowaj go przy przenoszeniu nagrania do kreatora. Po wybraniu pliku kreator odczyta nazwę aplikacji. Bez powiązania dla filmu proponuje obs64.exe. Możesz to zmienić przed budową. Wybrany proces nigdy nie jest uruchamiany przez odtwarzacz.
+
+## Diagnostyka localhost
+
+Przycisk **Diagnostyka localhost** otwiera osobną tabelę bez zatrzymywania odtwarzania.
+Widać TCP/UDP, IPv4/IPv6, adresy, porty, stan, PID i nazwę procesu (jeśli dostępna).
+Obejmuje 127.0.0.0/8, ::1 i adresy IPv4 mapowane w IPv6. Wildcard 0.0.0.0 / :: jest oznaczony osobno:
+taki nasłuch może obsługiwać również ruch poza localhost. Można go ukryć.
+Wyszukiwanie działa po porcie, nazwie procesu, PID i adresie. Auto co 3 s odświeża migawkę;
+eksport JSON zapisuje pełną ostatnią migawkę, niezależnie od filtrów.
+Brak nazwy procesu oznacza brak informacji lub dostępu, nie brak procesu.
+Nie jest to nagrywanie pakietów ani odtwarzanie protokołu urządzenia; migawka nie widzi wszystkich
+krótkotrwałych połączeń. Odtwarzanie własnego protokołu wymaga nagrania lub specyfikacji jego interfejsu.

@@ -19,6 +19,7 @@ from tkinter import ttk, filedialog, messagebox
 import psutil
 import engine
 import video
+from loopback_ui import LoopbackWindow
 
 HOME = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "USB_Emulator"
 EXE = Path(sys.executable)
@@ -228,16 +229,17 @@ class App:
         self.ready = False
         self.again = False
         self.events = []
+        self.loopback = None
         root.title("USB Emulator   /   Portable" if portable else "USB Emulator   /   Kreator")
-        root.geometry("800x630")
-        root.minsize(680, 580)
+        root.geometry("880x690")
+        root.minsize(680, 620)
         box = ttk.Frame(root, padding=16)
         box.pack(fill="both", expand=True)
         box.columnconfigure(1, weight=1)
         self.vars = {}
         self.controls = []
-        ttk.Label(box, text="USB Emulator    /    " + profile.guid, font=("Segoe UI", 11, "bold")).grid(
-            row=0, columnspan=3, sticky="w", pady=6)
+        ttk.Label(box, text="USB Emulator", font=("Segoe UI", 16, "bold")).grid(
+            row=0, columnspan=3, sticky="w", pady=(0, 12))
         for i, (key, title) in enumerate([("source","Nagranie"), ("mode","Wyjście"), ("target","Czekaj na EXE"),
                                           ("serial","S/N emulatora"), ("delay","Opóźnienie (ms)"), ("port","Port TCP lokalny")], 1):
             v = self.vars[key] = tk.StringVar(value=str(getattr(profile, key)))
@@ -255,23 +257,41 @@ class App:
         ttk.Label(box, text="Puste EXE = start od razu. Obraz OBS mogą odebrać także inne aplikacje.",
                   wraplength=640).grid(row=8, columnspan=3, sticky="w")
         bar = ttk.Frame(box)
-        bar.grid(row=9, columnspan=3, sticky="w", pady=8)
-        for label, fn in [("Start",self.start), ("Stop",self.halt), ("Połącz ponownie",self.restart),
-                          ("PING",lambda:self.ask("PING")), ("SN",lambda:self.ask("SN")),
-                          ("Zapisz",self.save), ("Zbuduj EXE",self.package), ("Eksport",self.export)]:
-            b = ttk.Button(bar, text=label, command=fn, width=len(label)+3)
-            b.pack(side="left", padx=1)
-            if label in ("Zapisz","Zbuduj EXE","Start"):
+        bar.grid(row=9, columnspan=3, sticky="ew", pady=8)
+        for col in range(3):
+            bar.columnconfigure(col, weight=1, uniform="buttons")
+        for i, (label, fn) in enumerate([
+                ("Start", self.start), ("Stop", self.halt), ("Połącz ponownie", self.restart),
+                ("PING", lambda: self.ask("PING")), ("SN", lambda: self.ask("SN")),
+                ("Diagnostyka localhost", self.open_loopback), ("Zapisz profil", self.save),
+                ("Zbuduj EXE", self.package), ("Eksport logu", self.export)]):
+            b = ttk.Button(bar, text=label, command=fn)
+            b.grid(row=i // 3, column=i % 3, sticky="ew", padx=2, pady=2, ipady=3)
+            if label in ("Zapisz profil", "Zbuduj EXE", "Start"):
                 self.controls.append(b)
         self.status = tk.StringVar(value="Gotowy")
         ttk.Label(box, textvariable=self.status, wraplength=640).grid(row=10, columnspan=3, sticky="w")
-        self.logbox = tk.Text(box, width=60, height=10, bg="#111c2c", fg="#bce6ed", state="disabled")
-        self.logbox.grid(row=11, columnspan=3, sticky="nsew", pady=6)
+        log_frame = ttk.LabelFrame(box, text="Dziennik zdarzeń", padding=4)
+        log_frame.grid(row=11, columnspan=3, sticky="nsew", pady=6)
+        log_frame.rowconfigure(0, weight=1)
+        log_frame.columnconfigure(0, weight=1)
+        self.logbox = tk.Text(log_frame, width=60, height=7, bg="#111c2c", fg="#e1eef2",
+                              font=("Consolas", 10), state="disabled", wrap="word")
+        scroll = ttk.Scrollbar(log_frame, orient="vertical", command=self.logbox.yview)
+        self.logbox.configure(yscrollcommand=scroll.set)
+        self.logbox.grid(row=0, column=0, sticky="nsew")
+        scroll.grid(row=0, column=1, sticky="ns")
         box.rowconfigure(11, weight=1)
         self.describe()
         root.after(100, self.tick)
         if portable:
             root.after(250, self.start)
+
+    def open_loopback(self):
+        if self.loopback is not None and self.loopback.window.winfo_exists():
+            self.loopback.window.lift()
+            return
+        self.loopback = LoopbackWindow(self.root)
 
     def describe(self):
         path = Path(self.vars["source"].get())
@@ -436,6 +456,11 @@ def main():
                 p = Profile.load(folder / "profile.json")
                 app = App(root, p, False)
                 root.update()
+                app.open_loopback()
+                root.update()
+                assert app.loopback.window.winfo_exists()
+                assert len(app.loopback.table['columns']) == 8
+                app.loopback.close()
                 assert running(EXE.name)
                 sample = folder / "test.avi"
                 cv = video.cv2

@@ -111,3 +111,48 @@ class Tests(unittest.TestCase):
             path.write_bytes(b"changed")
             with self.assertRaises(ValueError):
                 verify_recording(path, digest)
+
+    def test_loopback_classification(self):
+        import socket
+        from types import SimpleNamespace as Conn
+        import psutil
+        import loopback_diag as diag
+        def conn(host, remote=(), mode=socket.SOCK_STREAM, status=psutil.CONN_LISTEN, family=socket.AF_INET):
+            return Conn(laddr=(host, 38001), raddr=remote, type=mode, status=status, family=family, pid=12)
+        self.assertEqual(diag.classify(conn("127.0.0.42"))["scope"], "loopback")
+        self.assertEqual(diag.classify(conn("::1", family=socket.AF_INET6))["local"], "[::1]:38001")
+        self.assertEqual(diag.classify(conn("::ffff:127.0.0.1", family=socket.AF_INET6))["scope"], "loopback")
+        self.assertEqual(diag.classify(conn("0.0.0.0"))["scope"], "wildcard")
+        self.assertEqual(diag.classify(conn("::", family=socket.AF_INET6))["scope"], "wildcard")
+        self.assertEqual(diag.classify(conn("0.0.0.0", mode=socket.SOCK_DGRAM))["state"], "BOUND")
+        self.assertIsNone(diag.classify(conn("192.0.2.1")))
+        self.assertIsNone(diag.classify(conn("0.0.0.0", ("192.0.2.2", 80), status="ESTABLISHED")))
+        self.assertEqual(diag.classify(conn("127.0.0.1", ("127.0.0.1", 9042), status="ESTABLISHED"))["remote"],
+                         "127.0.0.1:9042")
+
+    def test_loopback_snapshot_filter_access(self):
+        import socket
+        from types import SimpleNamespace as Conn
+        from unittest.mock import Mock
+        import psutil
+        import loopback_diag as diag
+        def conn(host, port, kind, pid):
+            return Conn(laddr=(host, port), raddr=(), type=kind, status=psutil.CONN_LISTEN,
+                        family=socket.AF_INET, pid=pid)
+        records = [conn("127.0.0.1", 1010, socket.SOCK_STREAM, 7),
+                   conn("127.0.0.1", 1011, socket.SOCK_DGRAM, 7),
+                   conn("0.0.0.0", 1012, socket.SOCK_DGRAM, 8),
+                   conn("192.0.2.1", 1013, socket.SOCK_STREAM, 9)]
+        def lookup(pid):
+            if pid == 8:
+                raise psutil.AccessDenied(pid)
+            return "demo.exe"
+        name = Mock(side_effect=lookup)
+        report = diag.snapshot(records, name)
+        self.assertEqual(name.call_count, 2)
+        self.assertEqual(len(report["rows"]), 3)
+        self.assertEqual(len(diag.matching_rows(report, "DEMO.EXE")), 2)
+        self.assertEqual(len(diag.matching_rows(report, protocol="UDP")), 2)
+        self.assertEqual(len(diag.matching_rows(report, protocol="UDP", include_wildcard=False)), 1)
+        self.assertEqual(diag.matching_rows(report, "1012")[0]["process"], "")
+        self.assertIn("+00:00", report["observed_at"])
