@@ -106,6 +106,11 @@ def target_for(path):
     return "obs64.exe" if path.suffix.lower() in (".avi", ".mp4", ".mkv") else ""
 
 
+def recording_summary(path):
+    summary, _, _ = engine.inspect_session(path, 0)
+    return summary
+
+
 def check(p):
     p.validate()
     if p.mode == MODES[0]:
@@ -261,7 +266,7 @@ class App:
                 with path.open(encoding="utf-8-sig") as f:
                     data = json.loads(f.readline()) if path.suffix.lower() == ".jsonl" else json.load(f)
                 name, sn = source_info(data)
-                self.info.set(f"{name}   •   S/N źródła: {sn}")
+                self.info.set(f"{name}   •   S/N źródła: {sn}" + ("\n" + recording_summary(path) if path.suffix.lower() == ".jsonl" else ""))
             except Exception as exc:
                 self.info.set(str(exc))
 
