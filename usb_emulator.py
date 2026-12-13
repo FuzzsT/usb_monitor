@@ -488,6 +488,10 @@ def main():
                 assert state["requests"] == 8 and state["errors"] == 1
                 assert state["state"] == "IDLE" and state["sequence"] == 2
                 assert len(lab.table.get_children()) == 8
+                assert lab.scenario_result["success"]
+                assert lab.scenario_result["passed"] == 8
+                assert len(lab.results.get_children()) == 8
+                assert state["scenario_result"]["planned"] == 8
                 app.loopback.close()
                 assert not lab.server.running
                 assert running(EXE.name)

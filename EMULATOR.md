@@ -65,3 +65,34 @@ NEXT, NEXT, STOP, STATUS. GUI pokazuje ostatnie 100 odpowiedzi, liczniki
 żądań i błędów, stan, adres oraz port. Zatrzymanie lub zamknięcie okna
 zamyka własny serwer. Raport JSON zawiera sekcję lab z metadanymi i
 syntetycznymi odpowiedziami; nie zapisuje nieznanych treści żądań.
+
+### Profile i scenariusze LAB
+
+W zakładce Symulator LAB można zapisać domyślny scenariusz jako JSON,
+zmienić go w edytorze tekstowym i wczytać z powrotem, gdy serwer jest zatrzymany.
+Profil zawiera protokół, rodzinę IP, opóźnienie, liczbę powtórzeń (1–5)
+oraz kroki z komendami LAB i oczekiwanymi odpowiedziami. Format używa schema=1.
+Dozwolone są wyłącznie stałe komendy własnego protokołu LAB, maksymalnie 64
+kroki, 128 operacji łącznie i 64 KiB pliku. Przykładowy minimalny profil:
+
+```json
+{
+  "schema": 1,
+  "name": "Test PING",
+  "protocol": "TCP",
+  "family": "IPv4",
+  "delay_ms": 100,
+  "repeats": 3,
+  "steps": [{"command": "PING", "expected": "LAB:PONG"}]
+}
+```
+
+Zmienione ustawienia w GUI obowiązują przy zapisie i wykonaniu. Przyciskiem
+Uruchom scenariusz wykonaj wszystkie kroki na własnym działającym LAB;
+zakładka Scenariusz / wyniki pokazuje oczekiwane i rzeczywiste odpowiedzi,
+PASS/FAIL, powtórzenie, krok i czas operacji. Oczekiwany błąd protokołu
+(np. LAB:ERROR NOT_ACTIVE) może być poprawnym wynikiem testu. Anuluj test
+przerywa po bieżącej operacji, bez zamykania serwera. Błąd transportu kończy
+przebieg; niezgodność odpowiedzi jest zapisywana i test kontynuuje pozostałe kroki.
+Raport eksportowany z okna diagnostyki zawiera wynik ostatniego przebiegu
+łącznie z definicją scenariusza.

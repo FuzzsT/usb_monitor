@@ -264,3 +264,73 @@ class Tests(unittest.TestCase):
         self.assertFalse(server.running)
         with self.assertRaises(RuntimeError):
             server.start()
+
+
+    def test_lab_scenario_roundtrip_and_validation(self):
+        from dataclasses import replace
+        from lab_scenario import demo, Scenario, Step
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "scenario.json"
+            profile = replace(demo(), protocol="UDP", delay_ms=0, repeats=2)
+            profile.save(path)
+            self.assertEqual(Scenario.load(path), profile)
+            invalid = profile.to_dict()
+            invalid["steps"][0]["command"] = "UNKNOWN"
+            with self.assertRaises(ValueError):
+                Scenario.from_dict(invalid)
+            invalid = profile.to_dict()
+            invalid["unexpected"] = "x"
+            with self.assertRaises(ValueError):
+                Scenario.from_dict(invalid)
+            with self.assertRaises(ValueError):
+                replace(profile, repeats=6).validate()
+            with self.assertRaises(ValueError):
+                replace(profile, steps=(Step("PING", "unexpected"),)).validate()
+            with self.assertRaises(ValueError):
+                replace(profile, steps=(Step("PING", "LAB:PONG"),)*64, repeats=3).validate()
+            path.write_bytes(b"x"*65537)
+            with self.assertRaises(ValueError):
+                Scenario.load(path)
+
+    def test_lab_scenario_real_run(self):
+        from dataclasses import replace
+        from threading import Event
+        from lab_simulator import LabServer
+        from lab_scenario import demo, run
+        profile = replace(demo(), protocol="UDP", delay_ms=0, repeats=2)
+        server = LabServer(protocol="UDP", delay_ms=0)
+        try:
+            server.start()
+            result = run(server, profile, Event())
+            self.assertTrue(result["success"], result)
+            self.assertEqual((result["passed"], result["planned"], result["failed"]), (16, 16, 0))
+            self.assertEqual(server.state.snapshot()["errors"], 2)
+            self.assertEqual(server.state.snapshot()["sequence"], 2)
+            self.assertEqual(result["rows"][8]["repetition"], 2)
+            self.assertEqual(result["scenario"], profile.to_dict())
+            self.assertTrue(all(row["elapsed_ms"] >= 0 for row in result["rows"]))
+        finally:
+            server.close()
+
+    def test_lab_scenario_mismatch_and_cancel(self):
+        from dataclasses import replace
+        from threading import Event
+        from lab_simulator import LabServer
+        from lab_scenario import demo, run, Step
+        server = LabServer(delay_ms=0)
+        profile = replace(demo(), delay_ms=0, steps=(Step("STATUS", "LAB:STATUS ACTIVE"),))
+        try:
+            server.start()
+            result = run(server, profile, Event())
+            self.assertFalse(result["success"])
+            self.assertEqual(result["failed"], 1)
+            self.assertEqual(result["rows"][0]["actual"], "LAB:STATUS IDLE")
+            stop = Event()
+            stop.set()
+            cancelled = run(server, profile, stop)
+            self.assertTrue(cancelled["cancelled"])
+            self.assertEqual(cancelled["completed"], 0)
+            with self.assertRaises(ValueError):
+                run(server, replace(profile, protocol="UDP"), Event())
+        finally:
+            server.close()

@@ -38,8 +38,8 @@ class LoopbackWindow:
     def __init__(self, parent):
         self.window = tk.Toplevel(parent)
         self.window.title("USB Emulator • Diagnostyka localhost")
-        self.window.geometry("1110x660")
-        self.window.minsize(760, 470)
+        self.window.geometry("1110x720")
+        self.window.minsize(760, 540)
         self.window.protocol("WM_DELETE_WINDOW", self.close)
         self.result = queue.Queue(1)
         self.probe_result = queue.Queue(1)
