@@ -1,5 +1,6 @@
 """Portable recording player. No system hooks or driver installation."""
 import json
+import hashlib
 import os
 import queue
 import re
@@ -38,6 +39,7 @@ class Profile:
     source: str = ""
     delay: int = 500
     port: int = 38001
+    sha256: str = ""
 
     def validate(self):
         if not re.fullmatch(r"[a-zA-Z0-9._-]{1,64}", self.serial):
@@ -111,6 +113,16 @@ def recording_summary(path):
     return summary
 
 
+def file_digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def verify_recording(path, expected):
+    if expected and file_digest(path) != expected:
+        raise ValueError("Nagranie niezgodne z SHA-256 pakietu.")
+
+
 def check(p):
     p.validate()
     if p.mode == MODES[0]:
@@ -118,6 +130,7 @@ def check(p):
     path = Path(p.source)
     if not path.is_file():
         raise ValueError("Wybierz nagranie.")
+    verify_recording(path, p.sha256)
     if p.mode == MODES[1]:
         if path.suffix.lower() not in (".avi", ".mp4", ".mkv"):
             raise ValueError("Wybierz AVI, MP4 lub MKV.")
@@ -143,11 +156,13 @@ def build(p, parent, executable):
     dest = parent / name
     portable = Profile(**asdict(p))
     portable.source = ""
+    portable.sha256 = ""
     with tempfile.TemporaryDirectory(dir=parent) as tmp:
         folder = Path(tmp)
         if p.mode != MODES[0]:
             portable.source = "recording" + Path(p.source).suffix.lower()
             shutil.copyfile(p.source, folder / portable.source)
+            portable.sha256 = file_digest(folder / portable.source)
         shutil.copyfile(executable, folder / (name + ".exe"))
         portable.save(folder / (name + ".profile.json"))
         folder.rename(dest)
@@ -307,7 +322,7 @@ class App:
             values = {k:v.get().strip() for k,v in self.vars.items()}
             for k in ("delay","port"):
                 values[k] = int(values[k])
-            p = Profile(guid=self.profile.guid, **values)
+            p = Profile(guid=self.profile.guid, sha256=self.profile.sha256 if self.portable else "", **values)
             p.validate()
             if not self.portable:
                 p.save(HOME / "profile.json")
