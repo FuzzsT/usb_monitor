@@ -379,6 +379,8 @@ class App:
             return messagebox.showinfo("Record", "Wybierz urządzenie i zatrzymaj poprzednią sesję.")
         if self.video.busy:
             return self.note("Zatrzymaj sesję wideo.")
+        if self.panel.active:
+            return self.note("Zatrzymaj aktywną sesję PCAP przed rozpoczęciem kolejnego Record.")
         if detect(d).split(" / ")[-1] in ("MTP","WPD") and messagebox.askyesno("MTP", "Skopiować wybrane pliki telefonu do biblioteki offline? Opcja „Nie” zapisuje tylko zdarzenia PnP."):
             return self.profiles.copy()
         if str(d.get("category")).lower() in ("camera", "image") and messagebox.askyesno("Kamera", "Przejść do nagrywania obrazu? W zakładce Kamera kliknij Nagraj obraz. Wybierz Nie dla samych zdarzeń PnP."):
@@ -533,6 +535,7 @@ class App:
             port.close()
 
     def stop(self):
+        self.panel.stop()
         self.cancel_retry()
         if self.probing:
             self.probing[1].set()
