@@ -196,3 +196,26 @@ class ScenarioDraft:
             raise ValueError("Nazwa scenariusza musi być tekstem.")
         return replace(self.profile, name=name.strip(), repeats=repeats,
                        steps=tuple(self.steps)).validate()
+
+
+def presets():
+    """Predefined, independent and deterministic LAB-only scenarios."""
+    base = demo()
+    return (
+        base,
+        replace(base, name="Kontrola stanu i łączności", steps=(
+            Step("RESET", "LAB:RESET OK"), Step("PING", "LAB:PONG"),
+            Step("STATUS", "LAB:STATUS IDLE"), Step("START", "LAB:ACTIVE"),
+            Step("STATUS", "LAB:STATUS ACTIVE"), Step("STOP", "LAB:IDLE"),
+            Step("STATUS", "LAB:STATUS IDLE"))),
+        replace(base, name="Obsługa błędów i resetu", steps=(
+            Step("RESET", "LAB:RESET OK"), Step("NEXT", "LAB:ERROR NOT_ACTIVE"),
+            Step("START", "LAB:ACTIVE"), Step("NEXT", "LAB:VALUE 1"),
+            Step("RESET", "LAB:RESET OK"), Step("NEXT", "LAB:ERROR NOT_ACTIVE"),
+            Step("START", "LAB:ACTIVE"), Step("NEXT", "LAB:VALUE 1"),
+            Step("STOP", "LAB:IDLE"))),
+        replace(base, name="Licznik i powtarzalność", steps=(
+            Step("RESET", "LAB:RESET OK"), Step("START", "LAB:ACTIVE"),
+            *(Step("NEXT", "LAB:VALUE " + str(i)) for i in range(1, 11)),
+            Step("STOP", "LAB:IDLE"))),
+    )

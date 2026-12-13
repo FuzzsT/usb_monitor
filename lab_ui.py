@@ -7,6 +7,8 @@ import tkinter as tk
 from tkinter import filedialog, ttk
 import lab_scenario
 from lab_editor import ScenarioEditor
+from lab_history import RunHistory
+from lab_history_ui import HistoryWindow
 
 from lab_simulator import COMMANDS, LabServer
 
@@ -16,6 +18,8 @@ class LabPanel(ttk.Frame):
         super().__init__(parent, padding=8)
         self.server = None
         self.editor = None
+        self.history = RunHistory()
+        self.history_window = None
         self.result = queue.Queue()
         self.busy = False
         self.rendered = None
@@ -90,9 +94,14 @@ class LabPanel(ttk.Frame):
         profile_buttons.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(4, 0))
         self.load_button = ttk.Button(profile_buttons, text="Wczytaj JSON", command=self.load_profile)
         self.save_button = ttk.Button(profile_buttons, text="Zapisz JSON", command=self.save_profile)
-        self.default_button = ttk.Button(profile_buttons, text="Demo", command=self.restore_demo)
+        self.default_button = ttk.Menubutton(profile_buttons, text="Biblioteka LAB")
+        menu = tk.Menu(self.default_button, tearoff=False)
+        for preset in lab_scenario.presets():
+            menu.add_command(label=preset.name, command=lambda profile=preset: self.apply_preset(profile))
+        self.default_button.configure(menu=menu)
         self.editor_button = ttk.Button(profile_buttons, text="Edytuj scenariusz", command=self.open_editor)
-        for i, button in enumerate((self.load_button, self.save_button, self.default_button, self.editor_button)):
+        self.history_button = ttk.Button(profile_buttons, text="Historia testów", command=self.open_history)
+        for i, button in enumerate((self.load_button, self.save_button, self.default_button, self.editor_button, self.history_button)):
             profile_buttons.columnconfigure(i, weight=1, uniform="profiles")
             button.grid(row=0, column=i, sticky="ew", padx=2, ipady=2)
 
@@ -251,6 +260,26 @@ class LabPanel(ttk.Frame):
         self.editor = None
         self.set_controls()
 
+    def apply_preset(self, profile):
+        if self.busy or self.editor is not None or (self.server and self.server.running):
+            return
+        try:
+            chosen = replace(profile, protocol=self.protocol.get(), family=self.family.get(),
+                             delay_ms=int(self.delay.get()), repeats=int(self.repeats.get())).validate()
+            self.apply_profile(chosen)
+            self.feedback.set("Wczytano gotowy scenariusz z biblioteki.")
+        except ValueError as exc:
+            self.feedback.set("Błąd ustawień: " + str(exc))
+
+    def open_history(self):
+        if self.history_window is not None:
+            self.history_window.window.lift()
+            return
+        self.history_window = HistoryWindow(self, self.history, self.history_closed)
+
+    def history_closed(self):
+        self.history_window = None
+
     def restore_demo(self):
         if not self.busy and self.editor is None and not (self.server and self.server.running):
             self.apply_profile(lab_scenario.demo())
@@ -351,6 +380,10 @@ class LabPanel(ttk.Frame):
                 server, reply, error, scenario_result = self.result.get_nowait()
             except queue.Empty:
                 break
+            if scenario_result is not None:
+                self.history.add(scenario_result)
+                if self.history_window is not None:
+                    self.history_window.refresh()
             if self.server is server:
                 self.busy = False
                 self.cancel = None
@@ -391,12 +424,15 @@ class LabPanel(ttk.Frame):
         return dict(protocol=self.server.protocol, family=self.server.family,
                     port=self.server.address[1], address=self.server.address[0],
                     running=self.server.running, delay_ms=self.server.delay_ms,
-                    scenario_result=self.scenario_result, **self.server.state.snapshot())
+                    scenario_result=self.scenario_result, run_history=self.history.snapshot(),
+                    **self.server.state.snapshot())
 
     def close(self):
         self.after_cancel(self.timer)
         if self.editor is not None:
             self.editor.close()
+        if self.history_window is not None:
+            self.history_window.close()
         if self.cancel is not None:
             self.cancel.set()
         if self.server is not None:

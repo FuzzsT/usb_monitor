@@ -107,3 +107,19 @@ w formacie LAB:VALUE N. Pozostałe komendy mają zamkniętą listę odpowiedzi.
 Walidacja kontroluje limity i format przed zastosowaniem. Anuluj zmiany
 odrzuca kopię roboczą; Zastosuj scenariusz zmienia profil w pamięci.
 Zapisz JSON, aby zachować zmiany na dysku. Serwer nie uruchamia się w trakcie edycji.
+
+### Biblioteka i historia przebiegów
+
+Menu Biblioteka LAB oferuje cztery gotowe, deterministyczne scenariusze:
+demo, kontrolę stanu i łączności, obsługę błędów i resetu, oraz licznik
+i powtarzalność. Każdy zaczyna od RESET, dzięki czemu nie zależy od poprzedniego
+stanu urządzenia. Wybór zachowuje ustawienia transportu, opóźnienia i powtórzeń.
+
+Historia testów przechowuje maksymalnie 25 zakończonych przebiegów w pamięci
+okna diagnostycznego (także po zatrzymaniu i ponownym uruchomieniu serwera).
+Zaznacz dwa wiersze, aby porównać wyniki i średnie czasy operacji; porównanie
+czasów wymaga identycznej kolejności komend, oczekiwanych odpowiedzi,
+powtórzeń i pełnych przebiegów. Różnice konfiguracji są oznaczane.
+Eksport JSON zapisuje wszystkie raporty; CSV zawiera każdy krok wraz z
+identyfikatorem przebiegu i konfiguracją. Dane nie są automatycznie zapisywane
+po zamknięciu okna. Zapisz raport wcześniej. Nie są to pomiary samego RTT.

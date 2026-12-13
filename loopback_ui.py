@@ -219,7 +219,7 @@ class LoopbackWindow:
                 self.probes = probes
                 self.render_probes()
                 self.export_button.state(["!disabled"])
-        if self.lab.report() is not None:
+        if self.lab.server is not None:
             self.export_button.state(["!disabled"])
         if self.auto.get() and not self.busy and time.monotonic() - self.last_refresh >= 3:
             self.refresh()

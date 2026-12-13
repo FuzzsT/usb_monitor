@@ -517,6 +517,22 @@ def main():
                 assert lab.scenario_result["passed"] == 8
                 assert len(lab.results.get_children()) == 8
                 assert state["scenario_result"]["planned"] == 8
+                assert len(lab.history.items) == 1
+                lab.scenario()
+                deadline = time.monotonic() + 12
+                while lab.busy and time.monotonic() < deadline:
+                    root.update()
+                    time.sleep(.05)
+                assert not lab.busy
+                assert len(lab.history.items) == 2
+                lab.open_history()
+                history_window = lab.history_window
+                assert len(history_window.table.get_children()) == 2
+                history_window.table.selection_set(("1", "2"))
+                history_window.show_comparison()
+                assert "Średni czas" in history_window.comparison.get()
+                history_window.close()
+                assert lab.history_window is None
                 app.loopback.close()
                 assert not lab.server.running
                 assert running(EXE.name)

@@ -380,3 +380,69 @@ class Tests(unittest.TestCase):
             full.duplicate(0)
         with self.assertRaises(ValueError):
             full.apply("Too many", 3)
+
+
+    def test_lab_presets_are_independent(self):
+        from dataclasses import replace
+        from threading import Event
+        from lab_scenario import presets, run
+        from lab_simulator import LabServer
+        self.assertEqual(len(presets()), 4)
+        server = LabServer(protocol="UDP", delay_ms=0)
+        try:
+            server.start()
+            for preset in presets():
+                profile = replace(preset, protocol="UDP", delay_ms=0)
+                with self.subTest(name=profile.name):
+                    report = run(server, profile, Event())
+                    self.assertTrue(report["success"], report)
+                    self.assertEqual(report["passed"], len(profile.steps))
+        finally:
+            server.close()
+
+    def test_lab_history_compare_and_export(self):
+        from copy import deepcopy
+        import csv
+        import json
+        from dataclasses import replace
+        from threading import Event
+        from lab_scenario import demo, run, Step
+        from lab_simulator import LabServer
+        from lab_history import RunHistory, compare
+        server = LabServer(delay_ms=0)
+        profile = replace(demo(), name="=formula", delay_ms=0, steps=(Step("PING", "LAB:PONG"),))
+        try:
+            server.start()
+            a = run(server, profile, Event())
+        finally:
+            server.close()
+        b = deepcopy(a)
+        b["rows"][0]["elapsed_ms"] = a["rows"][0]["elapsed_ms"] + 10
+        comparison = compare(a, b)
+        self.assertTrue(comparison["comparable"])
+        self.assertAlmostEqual(comparison["delta_mean_ms"], 10, places=2)
+        partial = deepcopy(b)
+        partial["completed"] = 0
+        self.assertFalse(compare(a, partial)["comparable"])
+        other = deepcopy(b)
+        other["scenario"]["steps"][0]["command"] = "STATUS"
+        self.assertFalse(compare(a, other)["same_steps"])
+        history = RunHistory(limit=2)
+        history.add(a)
+        history.add(b)
+        history.add(partial)
+        self.assertEqual((len(history.items), history.dropped), (2, 1))
+        self.assertEqual([r["run_id"] for r in history.items], [2, 3])
+        b["name"] = "changed outside"
+        self.assertEqual(history.items[0]["name"], "=formula")
+        with TemporaryDirectory() as folder:
+            jp = Path(folder) / "runs.json"
+            cp = Path(folder) / "runs.csv"
+            history.export_json(jp)
+            history.export_csv(cp)
+            self.assertEqual(len(json.loads(jp.read_text(encoding="utf8"))["runs"]), 2)
+            with cp.open(encoding="utf-8-sig", newline="") as stream:
+                rows = list(csv.DictReader(stream))
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(rows[0]["scenario"], "'=formula")
+            self.assertEqual(rows[0]["command"], "PING")
