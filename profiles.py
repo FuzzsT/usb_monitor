@@ -49,6 +49,10 @@ def detect(d):
     bus = instance.split("\\")[0]
     cls = str(d.get("category") or "")
     text = " ".join(str(d.get(k) or "") for k in ("name","service","category","inf")).lower()
+    if bus == "USB" and cls.casefold() in ("", "unknown", "usbdevice"):
+        ids = str(d.get("compatible_ids") or "").upper()
+        if "USB\\CLASS_FF" in ids.split(";") or any(x.startswith("USB\\CLASS_FF&") for x in ids.split(";")):
+            return "USB / Vendor Specific"
     if cls.casefold() in CLASS_NAMES and cls.casefold() not in ("biometric","securitydevices","securitydevice","scsiadapter","hdc","ports","wpd","camera","image","hidclass","smartcardreader","bluetooth","usbdevice","usb",""):
         return cls
     if "controlvault" in text or "cvault" in text:
