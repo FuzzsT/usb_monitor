@@ -319,6 +319,61 @@ class Tests(unittest.TestCase):
         session.stop()
         self.assertEqual(session.report()["stop_reason"], "manual")
 
+    def test_observation_markers_graph_and_csv(self):
+        import csv
+        import io
+        import json
+        import tempfile
+        import zipfile
+        from pathlib import Path
+        from loopback_session import ObservationSession, series_segments
+        from loopback_session_export import export_csv_zip
+        row = dict(protocol="UDP", family="IPv4", local="127.0.0.1:12000",
+                   remote="", scope="loopback", pid=7, state="BOUND", process="=untrusted")
+        a = dict(rows=[row], observed_at="2026-01-01T12:00:00+00:00")
+        b = dict(rows=[], observed_at="2026-01-01T12:00:02+00:00")
+        session = ObservationSession(marker_limit=2)
+        with self.assertRaises(ValueError):
+            session.add_marker("before")
+        session.start()
+        for label in (" ", "x"*121, "bad\x00label"):
+            with self.assertRaises(ValueError):
+                session.add_marker(label)
+        first = session.add_marker("  =manual  ")
+        self.assertEqual(first["label"], "=manual")
+        self.assertIsNone(first["previous_sample_index"])
+        session.record(a)
+        second = session.add_marker("Odłączono")
+        self.assertEqual(second["previous_sample_index"], 1)
+        with self.assertRaises(ValueError):
+            session.add_marker("third")
+        session.record(error="read failed")
+        session.record(b)
+        session.record(a)
+        self.assertEqual([len(x) for x in series_segments(session.samples, "udp")], [1, 2])
+        self.assertEqual([len(x) for x in series_segments(session.samples, "appeared")], [1])
+        session.stop()
+        report = session.report()
+        with self.assertRaises(ValueError):
+            session.add_marker("after stop")
+        self.assertEqual(len(report["markers"]), 2)
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "session.zip"
+            export_csv_zip(target, report)
+            with zipfile.ZipFile(target) as z:
+                self.assertEqual(set(z.namelist()), {"timeline.csv", "changes.csv", "markers.csv", "summary.json"})
+                def rows(name):
+                    return list(csv.DictReader(io.StringIO(z.read(name).decode("utf-8-sig")), delimiter=";"))
+                self.assertEqual(len(rows("timeline.csv")), 4)
+                self.assertEqual(len(rows("changes.csv")), 2)
+                self.assertEqual(rows("markers.csv")[0]["label"], "'=manual")
+                self.assertEqual(rows("markers.csv")[1]["label"], "Odłączono")
+                self.assertEqual(rows("changes.csv")[0]["before_process"], "'=untrusted")
+                self.assertEqual(json.loads(z.read("summary.json"))["errors"], 1)
+            self.assertEqual([p.name for p in Path(tmp).iterdir()], ["session.zip"])
+        session.clear()
+        self.assertEqual(session.markers, [])
+
     def test_isolated_tcp_udp_self_tests(self):
         from loopback_diag import self_test_all
         reports = self_test_all()

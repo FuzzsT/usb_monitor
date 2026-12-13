@@ -775,11 +775,25 @@ if __name__ == "__main__":
                 while (len(observer.model.samples) < 2 or app.loopback.busy) and time.monotonic() < deadline:
                     root.update()
                     time.sleep(.05)
+                observer.marker_label.set('CI marker')
+                assert observer.add_marker()
                 observer.stop()
                 assert len(observer.model.samples) >= 2
                 assert all(row["status"] == "ok" for row in observer.model.samples)
                 assert len(observer.timeline.get_children()) == len(observer.model.samples)
                 assert not observer.report()["running"]
+                assert observer.report()["markers"][0]["label"] == "CI marker"
+                assert len(observer.marker_table.get_children()) == 1
+                app.loopback.tabs.select(observer)
+                observer.views.select(observer.graph_page)
+                root.update()
+                observer.metric.set("Zmiany")
+                observer.render_graph()
+                assert len(observer.canvas.find_all()) > 0
+                observer.views.select(observer.marker_page)
+                observer.marker_table.selection_set("1")
+                observer.show_marker_sample()
+                assert observer.views.select() == str(observer.timeline_page)
                 observer.clear(confirm=False)
                 assert observer.report() is None
                 app.loopback.start_probe()

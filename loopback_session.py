@@ -10,11 +10,12 @@ from loopback_diag import diff_snapshots
 class ObservationSession:
     INTERVALS = (1, 3, 5, 10)
 
-    def __init__(self, sample_limit=300, event_limit=10000):
-        if sample_limit < 1 or event_limit < 1:
+    def __init__(self, sample_limit=300, event_limit=10000, marker_limit=300):
+        if sample_limit < 1 or event_limit < 1 or marker_limit < 1:
             raise ValueError("Limits must be positive")
         self.sample_limit = sample_limit
         self.event_limit = event_limit
+        self.marker_limit = marker_limit
         self.clear()
 
     def clear(self):
@@ -26,6 +27,7 @@ class ObservationSession:
         self.interval_s = 3
         self.stop_reason = None
         self.samples = []
+        self.markers = []
         self.events = deque(maxlen=self.event_limit)
         self.previous = None
         self.errors_since_success = 0
@@ -94,6 +96,22 @@ class ObservationSession:
             self.stop("sample_limit")
         return deepcopy(item)
 
+    def add_marker(self, label):
+        if not self.running:
+            raise ValueError("Sesja nie jest uruchomiona")
+        if len(self.markers) >= self.marker_limit:
+            raise ValueError(f"Limit znaczników: {self.marker_limit}")
+        if not isinstance(label, str):
+            raise ValueError("Znacznik musi być tekstem")
+        label = label.strip()
+        if not label or len(label) > 120 or any(ord(c) < 32 or 0xD800 <= ord(c) <= 0xDFFF for c in label):
+            raise ValueError("Wpisz od 1 do 120 znaków bez znaków sterujących")
+        item = dict(index=len(self.markers)+1, label=label, elapsed_ms=self.elapsed(),
+                    observed_at=datetime.now(timezone.utc).isoformat(),
+                    previous_sample_index=len(self.samples) or None)
+        self.markers.append(item)
+        return deepcopy(item)
+
     def events_for(self, index):
         return [e for e in self.events if e["sample_index"] == index]
 
@@ -103,9 +121,31 @@ class ObservationSession:
         return deepcopy(dict(schema=1, started_at=self.started_at, ended_at=self.ended_at,
                              running=self.running, stop_reason=self.stop_reason,
                              elapsed_ms=self.elapsed(), interval_s=self.interval_s,
-                             sample_limit=self.sample_limit, event_limit=self.event_limit,
-                             samples=self.samples, counts=self.counts, errors=self.errors,
+                             sample_limit=self.sample_limit, event_limit=self.event_limit, marker_limit=self.marker_limit,
+                             samples=self.samples, markers=self.markers, counts=self.counts, errors=self.errors,
                              events=list(self.events), dropped_events=self.dropped,
                              note="Observed endpoint metadata only. Times are observation times; "
                                   "brief or inaccessible sockets may be missed. A failed sample creates "
-                                  "a gap until the next successful observation. Oldest details may be dropped."))
+                                  "a gap until the next successful observation. Oldest details may be dropped. "
+                                  "Markers are manual notes, not verified device events."))
+
+
+def series_segments(samples, key):
+    """Consecutive successful values; do not draw lines over errors or unknown baseline deltas."""
+    if key not in ("tcp", "udp", "rows", "appeared", "disappeared", "changed"):
+        raise ValueError("Unsupported metric")
+    segments = []
+    current = []
+    for sample in samples:
+        value = sample.get(key)
+        unknown_delta = key in ("appeared", "disappeared", "changed") and (
+            sample["previous_observed_at"] is None or sample["gap_errors"] > 0)
+        if sample["status"] != "ok" or value is None or unknown_delta:
+            if current:
+                segments.append(current)
+                current = []
+            continue
+        current.append((sample["elapsed_ms"], value))
+    if current:
+        segments.append(current)
+    return segments
