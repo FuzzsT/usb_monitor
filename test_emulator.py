@@ -84,3 +84,9 @@ class Tests(unittest.TestCase):
                     sock.sendall(b"PING")
             engine.replay(path, stop, report, interactive=True)
             self.assertEqual(peers[0].makefile("rb").read(), b"PONG")
+
+    def test_target_rejects_windows_paths(self):
+        for name in (r"C:\\test.exe", r"..\\test.exe", "test.exe:stream.exe", "test.exe\n"):
+            with self.subTest(name=name):
+                with self.assertRaises(ValueError):
+                    Profile(target=name).validate()
