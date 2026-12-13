@@ -6,6 +6,7 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, ttk
 import lab_scenario
+from lab_editor import ScenarioEditor
 
 from lab_simulator import COMMANDS, LabServer
 
@@ -14,6 +15,7 @@ class LabPanel(ttk.Frame):
     def __init__(self, parent):
         super().__init__(parent, padding=8)
         self.server = None
+        self.editor = None
         self.result = queue.Queue()
         self.busy = False
         self.rendered = None
@@ -80,16 +82,19 @@ class LabPanel(ttk.Frame):
         profiles = ttk.Frame(self)
         profiles.grid(row=4, column=0, sticky="ew", pady=(0, 8))
         profiles.columnconfigure(0, weight=1)
-        ttk.Label(profiles, textvariable=self.profile_title, wraplength=220, font=("Segoe UI", 10, "bold")).grid(row=0, column=0, sticky="w")
+        ttk.Label(profiles, textvariable=self.profile_title, wraplength=450, font=("Segoe UI", 10, "bold")).grid(row=0, column=0, sticky="w")
         ttk.Label(profiles, text="Powtórz:").grid(row=0, column=1, padx=(5, 3))
         self.repeat_entry = ttk.Spinbox(profiles, from_=1, to=5, textvariable=self.repeats, width=4)
         self.repeat_entry.grid(row=0, column=2, padx=(0, 6))
-        self.load_button = ttk.Button(profiles, text="Wczytaj JSON", command=self.load_profile)
-        self.load_button.grid(row=0, column=3, padx=2)
-        self.save_button = ttk.Button(profiles, text="Zapisz JSON", command=self.save_profile)
-        self.save_button.grid(row=0, column=4, padx=2)
-        self.default_button = ttk.Button(profiles, text="Demo", command=self.restore_demo)
-        self.default_button.grid(row=0, column=5, padx=2)
+        profile_buttons = ttk.Frame(profiles)
+        profile_buttons.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(4, 0))
+        self.load_button = ttk.Button(profile_buttons, text="Wczytaj JSON", command=self.load_profile)
+        self.save_button = ttk.Button(profile_buttons, text="Zapisz JSON", command=self.save_profile)
+        self.default_button = ttk.Button(profile_buttons, text="Demo", command=self.restore_demo)
+        self.editor_button = ttk.Button(profile_buttons, text="Edytuj scenariusz", command=self.open_editor)
+        for i, button in enumerate((self.load_button, self.save_button, self.default_button, self.editor_button)):
+            profile_buttons.columnconfigure(i, weight=1, uniform="profiles")
+            button.grid(row=0, column=i, sticky="ew", padx=2, ipady=2)
 
         self.log_tabs = ttk.Notebook(self)
         self.log_tabs.grid(row=5, column=0, sticky="nsew")
@@ -138,23 +143,25 @@ class LabPanel(ttk.Frame):
 
     def set_controls(self):
         running = self.server is not None and self.server.running
-        self.start_button.configure(state="disabled" if running else "normal")
+        editing = self.editor is not None
+        self.start_button.configure(state="disabled" if running or editing else "normal")
         self.stop_button.configure(state="normal" if running else "disabled")
         self.copy_button.configure(state="normal" if running else "disabled")
-        self.proto_entry.configure(state="disabled" if running else "readonly")
-        self.family_entry.configure(state="disabled" if running else "readonly")
-        self.delay_entry.configure(state="disabled" if running else "normal")
+        self.proto_entry.configure(state="disabled" if running or editing else "readonly")
+        self.family_entry.configure(state="disabled" if running or editing else "readonly")
+        self.delay_entry.configure(state="disabled" if running or editing else "normal")
         state = "normal" if running and not self.busy else "disabled"
         self.send_button.configure(state=state)
         self.scenario_button.configure(state=state)
         self.cancel_button.configure(state="normal" if self.busy and self.cancel is not None else "disabled")
-        self.repeat_entry.configure(state="disabled" if self.busy else "normal")
-        self.load_button.configure(state="disabled" if running or self.busy else "normal")
-        self.default_button.configure(state="disabled" if running or self.busy else "normal")
-        self.save_button.configure(state="disabled" if self.busy else "normal")
+        self.repeat_entry.configure(state="disabled" if self.busy or editing else "normal")
+        self.load_button.configure(state="disabled" if running or self.busy or editing else "normal")
+        self.default_button.configure(state="disabled" if running or self.busy or editing else "normal")
+        self.save_button.configure(state="disabled" if self.busy or editing else "normal")
+        self.editor_button.configure(state="disabled" if running or self.busy or editing else "normal")
 
     def start(self):
-        if self.server is not None and self.server.running:
+        if self.editor is not None or (self.server is not None and self.server.running):
             return
         if self.server is not None:
             self.server.close()
@@ -222,13 +229,35 @@ class LabPanel(ttk.Frame):
         self.render_scenario()
         self.log_tabs.select(self.results_tab)
 
+    def open_editor(self):
+        if self.editor is not None:
+            self.editor.window.lift()
+            return
+        if self.busy or (self.server and self.server.running):
+            return
+        try:
+            profile = self.current_profile()
+        except ValueError as exc:
+            self.feedback.set("Błąd profilu: " + str(exc))
+            return
+        self.editor = ScenarioEditor(self, profile, self.editor_applied, self.editor_closed)
+        self.set_controls()
+
+    def editor_applied(self, profile):
+        self.apply_profile(profile)
+        self.feedback.set("Zastosowano zmiany scenariusza. Zapisz JSON, aby zachować plik.")
+
+    def editor_closed(self):
+        self.editor = None
+        self.set_controls()
+
     def restore_demo(self):
-        if not self.busy and not (self.server and self.server.running):
+        if not self.busy and self.editor is None and not (self.server and self.server.running):
             self.apply_profile(lab_scenario.demo())
             self.feedback.set("Przywrócono scenariusz demo.")
 
     def load_profile(self):
-        if self.busy or (self.server and self.server.running):
+        if self.busy or self.editor is not None or (self.server and self.server.running):
             return
         path = filedialog.askopenfilename(parent=self, filetypes=[("Scenariusz JSON", "*.json")])
         if path:
@@ -366,6 +395,8 @@ class LabPanel(ttk.Frame):
 
     def close(self):
         self.after_cancel(self.timer)
+        if self.editor is not None:
+            self.editor.close()
         if self.cancel is not None:
             self.cancel.set()
         if self.server is not None:

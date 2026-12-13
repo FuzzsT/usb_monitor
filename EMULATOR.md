@@ -96,3 +96,14 @@ przerywa po bieżącej operacji, bez zamykania serwera. Błąd transportu kończ
 przebieg; niezgodność odpowiedzi jest zapisywana i test kontynuuje pozostałe kroki.
 Raport eksportowany z okna diagnostyki zawiera wynik ostatniego przebiegu
 łącznie z definicją scenariusza.
+
+### Wizualny edytor scenariusza
+
+W zatrzymanym LAB wybierz Edytuj scenariusz. Zmieniaj nazwę, liczbę
+powtórzeń, komendy oraz oczekiwane odpowiedzi za pomocą pól i tabeli.
+Dodawaj kroki za zaznaczonym, duplikuj, usuwaj i przestawiaj ich kolejność.
+Dla NEXT można wybrać stan NOT_ACTIVE lub wpisać oczekiwaną wartość
+w formacie LAB:VALUE N. Pozostałe komendy mają zamkniętą listę odpowiedzi.
+Walidacja kontroluje limity i format przed zastosowaniem. Anuluj zmiany
+odrzuca kopię roboczą; Zastosuj scenariusz zmienia profil w pamięci.
+Zapisz JSON, aby zachować zmiany na dysku. Serwer nie uruchamia się w trakcie edycji.

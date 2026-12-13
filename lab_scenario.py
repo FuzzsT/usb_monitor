@@ -1,5 +1,5 @@
 """Portable, bounded test scenarios for the built-in LAB protocol only."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 from pathlib import Path
 import re
@@ -139,3 +139,60 @@ def run(server, scenario, cancel):
                 passed=passed, failed=len(rows)-passed, cancelled=cancel.is_set(),
                 transport_error=transport_error, elapsed_ms=round((time.perf_counter()-start)*1000, 2),
                 rows=rows, success=(passed == planned and not cancel.is_set() and not transport_error))
+
+
+class ScenarioDraft:
+    """Editable copy of a validated scenario; original is unchanged until apply."""
+    def __init__(self, profile):
+        self.profile = profile.validate()
+        self.steps = list(profile.steps)
+
+    def _index(self, index):
+        if type(index) is not int or not 0 <= index < len(self.steps):
+            raise ValueError("Wybierz krok.")
+        return index
+
+    @staticmethod
+    def _step(command, expected):
+        if command not in COMMANDS or not validate_expected(command, expected):
+            raise ValueError("Niepoprawna komenda LAB lub oczekiwana odpowiedź.")
+        return Step(command, expected)
+
+    def add(self, command, expected, after=None):
+        if len(self.steps) >= MAX_STEPS:
+            raise ValueError("Osiągnięto limit 64 kroków.")
+        step = self._step(command, expected)
+        position = len(self.steps) if after is None else self._index(after) + 1
+        self.steps.insert(position, step)
+        return position
+
+    def update(self, index, command, expected):
+        index = self._index(index)
+        self.steps[index] = self._step(command, expected)
+        return index
+
+    def duplicate(self, index):
+        index = self._index(index)
+        step = self.steps[index]
+        return self.add(step.command, step.expected, index)
+
+    def remove(self, index):
+        index = self._index(index)
+        del self.steps[index]
+        return min(index, len(self.steps)-1) if self.steps else None
+
+    def move(self, index, offset):
+        index = self._index(index)
+        if type(offset) is not int or offset not in (-1, 1):
+            raise ValueError("Niepoprawny kierunek.")
+        target = index + offset
+        if 0 <= target < len(self.steps):
+            self.steps[index], self.steps[target] = self.steps[target], self.steps[index]
+            return target
+        return index
+
+    def apply(self, name, repeats):
+        if not isinstance(name, str):
+            raise ValueError("Nazwa scenariusza musi być tekstem.")
+        return replace(self.profile, name=name.strip(), repeats=repeats,
+                       steps=tuple(self.steps)).validate()

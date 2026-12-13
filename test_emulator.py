@@ -334,3 +334,49 @@ class Tests(unittest.TestCase):
                 run(server, replace(profile, protocol="UDP"), Event())
         finally:
             server.close()
+
+
+    def test_scenario_draft_edit_and_apply(self):
+        from lab_scenario import demo, ScenarioDraft, Step
+        original = demo()
+        draft = ScenarioDraft(original)
+        index = draft.add("PING", "LAB:PONG", after=0)
+        self.assertEqual(index, 1)
+        self.assertEqual(draft.steps[1], Step("PING", "LAB:PONG"))
+        self.assertEqual(draft.move(1, -1), 0)
+        self.assertEqual(draft.steps[0], Step("PING", "LAB:PONG"))
+        self.assertEqual(draft.duplicate(0), 1)
+        self.assertEqual(draft.update(1, "STATUS", "LAB:STATUS IDLE"), 1)
+        self.assertEqual(draft.remove(1), 1)
+        result = draft.apply("  Moje LAB  ", 2)
+        self.assertEqual((result.name, result.repeats, len(result.steps)), ("Moje LAB", 2, 9))
+        self.assertEqual(result.steps[0], Step("PING", "LAB:PONG"))
+        self.assertEqual(len(original.steps), 8)
+        self.assertEqual(original.steps[0], Step("RESET", "LAB:RESET OK"))
+
+    def test_scenario_draft_validation(self):
+        from dataclasses import replace
+        from lab_scenario import demo, ScenarioDraft, Step
+        original = demo()
+        draft = ScenarioDraft(original)
+        with self.assertRaises(ValueError):
+            draft.add("PING", "wrong")
+        with self.assertRaises(ValueError):
+            draft.update(-1, "PING", "LAB:PONG")
+        with self.assertRaises(ValueError):
+            draft.move(0, 2)
+        self.assertEqual(draft.move(0, -1), 0)
+        self.assertEqual(draft.move(len(draft.steps)-1, 1), len(draft.steps)-1)
+        with self.assertRaises(ValueError):
+            draft.apply("", 1)
+        with self.assertRaises(ValueError):
+            draft.apply("Test", 6)
+        while draft.steps:
+            draft.remove(0)
+        with self.assertRaises(ValueError):
+            draft.apply("Empty", 1)
+        full = ScenarioDraft(replace(original, steps=(Step("PING", "LAB:PONG"),)*64))
+        with self.assertRaises(ValueError):
+            full.duplicate(0)
+        with self.assertRaises(ValueError):
+            full.apply("Too many", 3)

@@ -476,6 +476,31 @@ def main():
                 assert len(app.loopback.probe_table.get_children()) == 4
                 lab = app.loopback.lab
                 lab.delay.set("0")
+                lab.open_editor()
+                assert lab.editor is not None
+                editor = lab.editor
+                assert len(editor.table.get_children()) == 8
+                editor.command.set("PING")
+                editor.command_changed()
+                editor.add()
+                assert len(editor.table.get_children()) == 9
+                editor.move(-1)
+                editor.duplicate()
+                assert len(editor.table.get_children()) == 10
+                editor.remove()
+                assert len(editor.table.get_children()) == 9
+                editor.name.set("CI edited demo")
+                editor.apply()
+                assert lab.editor is None
+                assert lab.profile.name == "CI edited demo"
+                assert len(lab.profile.steps) == 9
+                lab.open_editor()
+                editor = lab.editor
+                editor.remove()
+                editor.close()
+                assert len(lab.profile.steps) == 9
+                lab.restore_demo()
+                lab.delay.set("0")
                 lab.start()
                 assert lab.server.running
                 lab.scenario()
