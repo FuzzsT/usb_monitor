@@ -25,7 +25,9 @@ class HistoryWindow:
         self.window.protocol("WM_DELETE_WINDOW", self.close)
         self.info = tk.StringVar(master=self.window)
         self.comparison = tk.StringVar(master=self.window, value="Zaznacz dwa przebiegi (Ctrl + klik), aby porównać.")
-        self.status = tk.StringVar(master=self.window, value="Historia jest w pamięci do zamknięcia diagnostyki.")
+        self.status = tk.StringVar(master=self.window, value="")
+        self.storage_status = tk.StringVar(master=self.window, value=history.status)
+        self.autosave = tk.BooleanVar(master=self.window, value=history.enabled)
         box = ttk.Frame(self.window, padding=12)
         box.pack(fill="both", expand=True)
         box.columnconfigure(0, weight=1)
@@ -37,8 +39,11 @@ class HistoryWindow:
         self.csv_button = ttk.Button(toolbar, text="Eksport kroków CSV", command=self.export_csv)
         self.json_button.grid(row=0, column=0, sticky="ew", padx=(0, 4), ipady=3)
         self.csv_button.grid(row=0, column=1, sticky="ew", padx=4, ipady=3)
-        toolbar.columnconfigure(0, weight=1, uniform="export")
-        toolbar.columnconfigure(1, weight=1, uniform="export")
+        ttk.Button(toolbar, text="Kopiuj ścieżkę bazy", command=self.copy_path).grid(row=0, column=2, sticky="ew", padx=4, ipady=3)
+        for col in range(3):
+            toolbar.columnconfigure(col, weight=1, uniform="export")
+        ttk.Checkbutton(toolbar, text="Zapis automatyczny LAB", variable=self.autosave,
+                        command=self.toggle_autosave).grid(row=1, column=0, columnspan=3, sticky="w", pady=(5, 0))
         panel = ttk.Frame(box)
         panel.grid(row=2, column=0, sticky="nsew")
         panel.columnconfigure(0, weight=1)
@@ -60,7 +65,8 @@ class HistoryWindow:
         self.table.bind("<<TreeviewSelect>>", self.show_comparison)
         ttk.Label(box, textvariable=self.info, font=("Segoe UI", 10, "bold")).grid(row=3, column=0, sticky="w", pady=(8, 2))
         ttk.Label(box, textvariable=self.comparison, wraplength=650, justify="left").grid(row=4, column=0, sticky="w", pady=(4, 4))
-        ttk.Label(box, textvariable=self.status, wraplength=650).grid(row=5, column=0, sticky="w")
+        ttk.Label(box, textvariable=self.storage_status, wraplength=650).grid(row=5, column=0, sticky="w")
+        ttk.Label(box, textvariable=self.status, wraplength=650).grid(row=6, column=0, sticky="w")
         self.refresh()
 
     def refresh(self):
@@ -80,6 +86,8 @@ class HistoryWindow:
         if kept:
             self.table.selection_set(kept)
         self.info.set(f"Przebiegi: {len(self.history.items)} • pominięte najstarsze: {self.history.dropped}")
+        self.autosave.set(self.history.enabled)
+        self.storage_status.set(self.history.status)
         state = "normal" if self.history.items else "disabled"
         self.json_button.configure(state=state)
         self.csv_button.configure(state=state)
@@ -105,6 +113,15 @@ class HistoryWindow:
         note = " Ustawienia różnią się." if result["settings_changed"] else " Te same ustawienia."
         self.comparison.set(head + f" Średni czas: {a['mean_ms']} → {b['mean_ms']} ms "
                             f"(różnica {result['delta_mean_ms']:+.2f} ms)." + note)
+
+    def copy_path(self):
+        self.window.clipboard_clear()
+        self.window.clipboard_append(str(self.history.path))
+        self.status.set("Skopiowano ścieżkę lokalnej bazy.")
+
+    def toggle_autosave(self):
+        self.history.set_enabled(self.autosave.get())
+        self.refresh()
 
     def export_json(self):
         self.export("json")

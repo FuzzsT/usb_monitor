@@ -446,3 +446,83 @@ class Tests(unittest.TestCase):
             self.assertEqual(len(rows), 2)
             self.assertEqual(rows[0]["scenario"], "'=formula")
             self.assertEqual(rows[0]["command"], "PING")
+
+
+    def test_lab_persistent_history_reopen_toggle_and_retention(self):
+        from dataclasses import replace
+        from threading import Event
+        from lab_scenario import demo, run, Step
+        from lab_simulator import LabServer
+        from lab_storage import PersistentHistory
+        server = LabServer(delay_ms=0)
+        profile = replace(demo(), delay_ms=0, steps=(Step("PING", "LAB:PONG"),))
+        try:
+            server.start()
+            report = run(server, profile, Event())
+        finally:
+            server.close()
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "history.sqlite3"
+            a = PersistentHistory(path, limit=2)
+            self.assertTrue(a.enabled, a.status)
+            a.add(report)
+            self.assertEqual(len(a.items), 1)
+            b = PersistentHistory(path, limit=2)
+            self.assertTrue(b.enabled, b.status)
+            self.assertEqual([r["run_id"] for r in b.items], [1])
+            self.assertFalse(b.set_enabled(False))
+            b.add(report)
+            self.assertEqual(len(b.items), 2)
+            c = PersistentHistory(path, limit=2)
+            self.assertFalse(c.enabled, c.status)
+            self.assertEqual(len(c.items), 1)
+            self.assertTrue(b.set_enabled(True), b.status)
+            self.assertEqual([r["run_id"] for r in b.items], [1, 2])
+            b.add(report)
+            d = PersistentHistory(path, limit=2)
+            self.assertTrue(d.enabled, d.status)
+            self.assertEqual([r["run_id"] for r in d.items], [2, 3])
+            self.assertEqual(d.dropped, 1)
+
+    def test_lab_persistent_history_concurrent_instances(self):
+        from dataclasses import replace
+        from threading import Event
+        from lab_scenario import demo, run, Step
+        from lab_simulator import LabServer
+        from lab_storage import PersistentHistory
+        server = LabServer(delay_ms=0)
+        try:
+            server.start()
+            report = run(server, replace(demo(), delay_ms=0, steps=(Step("PING", "LAB:PONG"),)), Event())
+        finally:
+            server.close()
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "history.sqlite3"
+            a, b = PersistentHistory(path), PersistentHistory(path)
+            a.add(report)
+            b.add(report)
+            self.assertEqual([r["run_id"] for r in PersistentHistory(path).items], [1, 2])
+
+    def test_lab_persistent_history_corrupt_fallback(self):
+        from lab_storage import PersistentHistory
+        from dataclasses import replace
+        from threading import Event
+        from lab_scenario import demo, run, Step
+        from lab_simulator import LabServer
+        server = LabServer(delay_ms=0)
+        try:
+            server.start()
+            report = run(server, replace(demo(), delay_ms=0, steps=(Step("PING", "LAB:PONG"),)), Event())
+        finally:
+            server.close()
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "corrupt.sqlite3"
+            data = b"not a sqlite database"
+            path.write_bytes(data)
+            history = PersistentHistory(path)
+            self.assertFalse(history.enabled)
+            self.assertIn("Błąd bazy", history.status)
+            history.add(report)
+            self.assertEqual(len(history.items), 1)
+            self.assertIn("Błąd bazy", history.status)
+            self.assertEqual(path.read_bytes(), data)

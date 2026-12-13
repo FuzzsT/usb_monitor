@@ -7,18 +7,18 @@ import tkinter as tk
 from tkinter import filedialog, ttk
 import lab_scenario
 from lab_editor import ScenarioEditor
-from lab_history import RunHistory
+from lab_storage import PersistentHistory
 from lab_history_ui import HistoryWindow
 
 from lab_simulator import COMMANDS, LabServer
 
 
 class LabPanel(ttk.Frame):
-    def __init__(self, parent):
+    def __init__(self, parent, storage_path=None):
         super().__init__(parent, padding=8)
         self.server = None
         self.editor = None
-        self.history = RunHistory()
+        self.history = PersistentHistory(storage_path)
         self.history_window = None
         self.result = queue.Queue()
         self.busy = False
@@ -392,7 +392,8 @@ class LabPanel(ttk.Frame):
                     self.render_scenario()
                     result = scenario_result
                     self.feedback.set(f"Scenariusz: PASS {result['passed']} / {result['planned']} • "
-                                      f"FAIL {result['failed']} • {'anulowano' if result['cancelled'] else 'zakończono'}")
+                                      f"FAIL {result['failed']} • {'anulowano' if result['cancelled'] else 'zakończono'}" +
+                                      (" • zapisano w historii" if self.history.enabled else " • historia tylko w pamięci"))
                 elif server.running:
                     self.feedback.set("Błąd: " + error if error else "Odpowiedź: " + reply)
         if self.server is not None and self.server.failure:

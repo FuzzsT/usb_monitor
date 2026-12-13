@@ -287,11 +287,11 @@ class App:
         if portable:
             root.after(250, self.start)
 
-    def open_loopback(self):
+    def open_loopback(self, storage_path=None):
         if self.loopback is not None and self.loopback.window.winfo_exists():
             self.loopback.window.lift()
             return
-        self.loopback = LoopbackWindow(self.root)
+        self.loopback = LoopbackWindow(self.root, storage_path=storage_path)
 
     def describe(self):
         path = Path(self.vars["source"].get())
@@ -456,7 +456,7 @@ def main():
                 p = Profile.load(folder / "profile.json")
                 app = App(root, p, False)
                 root.update()
-                app.open_loopback()
+                app.open_loopback(storage_path=folder / 'lab-history.sqlite3')
                 root.update()
                 assert app.loopback.window.winfo_exists()
                 assert len(app.loopback.table['columns']) == 8
@@ -533,8 +533,13 @@ def main():
                 assert "Średni czas" in history_window.comparison.get()
                 history_window.close()
                 assert lab.history_window is None
+                assert lab.history.enabled
                 app.loopback.close()
                 assert not lab.server.running
+                app.open_loopback(storage_path=folder / 'lab-history.sqlite3')
+                assert len(app.loopback.lab.history.items) == 2
+                assert app.loopback.lab.history.enabled
+                app.loopback.close()
                 assert running(EXE.name)
                 sample = folder / "test.avi"
                 cv = video.cv2

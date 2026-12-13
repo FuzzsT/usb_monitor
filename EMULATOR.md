@@ -121,5 +121,19 @@ Zaznacz dwa wiersze, aby porównać wyniki i średnie czasy operacji; porównani
 czasów wymaga identycznej kolejności komend, oczekiwanych odpowiedzi,
 powtórzeń i pełnych przebiegów. Różnice konfiguracji są oznaczane.
 Eksport JSON zapisuje wszystkie raporty; CSV zawiera każdy krok wraz z
-identyfikatorem przebiegu i konfiguracją. Dane nie są automatycznie zapisywane
-po zamknięciu okna. Zapisz raport wcześniej. Nie są to pomiary samego RTT.
+identyfikatorem przebiegu i konfiguracją. Od tej wersji możliwy jest automatyczny zapis historii w lokalnej bazie. Nie są to pomiary samego RTT.
+
+### Trwała historia testów
+
+Domyślnie automatyczny zapis jest włączony tylko dla syntetycznych
+przebiegów LAB. Baza SQLite znajduje się w
+%LOCALAPPDATA%\USB_Emulator\lab-history.sqlite3 (katalog użytkownika,
+bez dodatkowej instalacji). Po ponownym otwarciu diagnostyki wczytywane
+jest maksymalnie 25 ostatnich zapisanych przebiegów. Baza nie zawiera
+migawkowych danych innych procesów ani przechwyconych treści urządzeń.
+W oknie Historia testów można wyłączyć autosave, skopiować ścieżkę bazy
+lub wyeksportować wyniki do JSON i CSV. Wyłączenie zapisu nie usuwa
+wcześniejszych danych; nowy przebieg pozostaje w pamięci i przy ponownym
+włączeniu zapisu zostaje dopisany. Niezapisane przebiegi są tracone po
+zamknięciu diagnostyki. Przy problemie z bazą aplikacja pokazuje błąd
+i kontynuuje z historią w pamięci bez kasowania bazy.

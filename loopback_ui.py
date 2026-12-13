@@ -35,7 +35,7 @@ class LoopbackWindow:
         ("elapsed_ms", "Czas [ms]", 100), ("detail", "Szczegóły", 260),
     )
 
-    def __init__(self, parent):
+    def __init__(self, parent, storage_path=None):
         self.window = tk.Toplevel(parent)
         self.window.title("USB Emulator • Diagnostyka localhost")
         self.window.geometry("1110x720")
@@ -83,7 +83,7 @@ class LoopbackWindow:
             self.tabs.add(widget, text=name)
             widget.columnconfigure(0, weight=1)
             widget.rowconfigure(1, weight=1)
-        self.lab = LabPanel(self.tabs)
+        self.lab = LabPanel(self.tabs, storage_path=storage_path)
         self.tabs.add(self.lab, text="Symulator LAB")
         filters = ttk.Frame(endpoints)
         filters.grid(row=0, column=0, sticky="ew", pady=(0, 8))
