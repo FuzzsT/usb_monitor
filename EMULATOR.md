@@ -40,3 +40,28 @@ na własnych portach przydzielonych przez Windows, związanych z 127.0.0.1 lub :
 Pokazuje PASS, BŁĄD lub NIEDOSTĘPNE oraz czas całej operacji (nie sam RTT).
 Brak IPv6 może oznaczać niedostępność, a nie awarię IPv4.
 Nie wysyła komend do wykrytych urządzeń i nie przejmuje istniejących portów.
+
+### Symulator LAB (własne urządzenie testowe)
+
+Czwarta zakładka uruchamia niezależny serwer TCP albo UDP na wybranej rodzinie
+IPv4/IPv6, tylko na 127.0.0.1 albo ::1 i tymczasowym porcie przydzielonym przez
+system. Port jest widoczny w GUI. Można ustawić opóźnienie odpowiedzi 0–2000 ms.
+To protokół testowy, nie imitacja konkretnego sprzętu czy licencji.
+
+Każde żądanie ma postać LAB:KOMENDA z końcowym LF; TCP obsługuje jedno żądanie
+na połączenie, UDP jedno żądanie na datagram. Odpowiedzi również kończą się LF.
+
+| Komenda | Zachowanie |
+|---|---|
+| PING | LAB:PONG |
+| STATUS | LAB:STATUS IDLE lub ACTIVE |
+| START | przejście do ACTIVE |
+| NEXT | rosnący licznik w ACTIVE, błąd w IDLE |
+| STOP | przejście do IDLE |
+| RESET | IDLE i licznik 0 |
+
+Scenariusz demo wysyła RESET, STATUS, NEXT (oczekiwany błąd), START,
+NEXT, NEXT, STOP, STATUS. GUI pokazuje ostatnie 100 odpowiedzi, liczniki
+żądań i błędów, stan, adres oraz port. Zatrzymanie lub zamknięcie okna
+zamyka własny serwer. Raport JSON zawiera sekcję lab z metadanymi i
+syntetycznymi odpowiedziami; nie zapisuje nieznanych treści żądań.

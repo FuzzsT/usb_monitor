@@ -9,6 +9,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 import loopback_diag
+from lab_ui import LabPanel
 
 
 def display_time(iso):
@@ -82,6 +83,8 @@ class LoopbackWindow:
             self.tabs.add(widget, text=name)
             widget.columnconfigure(0, weight=1)
             widget.rowconfigure(1, weight=1)
+        self.lab = LabPanel(self.tabs)
+        self.tabs.add(self.lab, text="Symulator LAB")
         filters = ttk.Frame(endpoints)
         filters.grid(row=0, column=0, sticky="ew", pady=(0, 8))
         filters.columnconfigure(1, weight=1)
@@ -216,6 +219,8 @@ class LoopbackWindow:
                 self.probes = probes
                 self.render_probes()
                 self.export_button.state(["!disabled"])
+        if self.lab.report() is not None:
+            self.export_button.state(["!disabled"])
         if self.auto.get() and not self.busy and time.monotonic() - self.last_refresh >= 3:
             self.refresh()
         self.timer = self.window.after(150, self.poll)
@@ -262,7 +267,8 @@ class LoopbackWindow:
         self.probe_status.set(f"PASS {passed} • niedostępne {unavailable} • błędy {len(self.probes)-passed-unavailable}")
 
     def export(self):
-        if self.report is None and not self.probes:
+        lab = self.lab.report()
+        if self.report is None and not self.probes and lab is None:
             return
         path = filedialog.asksaveasfilename(parent=self.window, defaultextension=".json",
                                             initialfile="localhost-report.json",
@@ -271,7 +277,7 @@ class LoopbackWindow:
             try:
                 report = dict(self.report or {})
                 report.update(schema=2, history=list(self.history.events), history_dropped=self.history.dropped,
-                              self_tests=self.probes)
+                              self_tests=self.probes, lab=lab)
                 Path(path).write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf8")
                 self.status.set("Zapisano raport: " + Path(path).name)
             except OSError as exc:
@@ -279,4 +285,5 @@ class LoopbackWindow:
 
     def close(self):
         self.window.after_cancel(self.timer)
+        self.lab.close()
         self.window.destroy()

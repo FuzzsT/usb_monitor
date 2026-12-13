@@ -205,3 +205,62 @@ class Tests(unittest.TestCase):
                 self.assertIn(row["address"], ("127.0.0.1", "::1"))
                 self.assertGreater(row["port"], 0)
                 self.assertGreaterEqual(row["elapsed_ms"], 0)
+
+
+    def test_lab_state_and_errors(self):
+        from lab_simulator import LabState
+        s = LabState()
+        self.assertEqual(s.handle(b"LAB:NEXT\n"), b"LAB:ERROR NOT_ACTIVE\n")
+        self.assertEqual(s.handle(b"LAB:START\n"), b"LAB:ACTIVE\n")
+        self.assertEqual(s.handle(b"LAB:NEXT\n"), b"LAB:VALUE 1\n")
+        self.assertEqual(s.handle(b"LAB:NEXT\n"), b"LAB:VALUE 2\n")
+        self.assertEqual(s.handle(b"private example\n"), b"LAB:ERROR INVALID_COMMAND\n")
+        report = s.snapshot()
+        self.assertEqual((report["state"], report["sequence"], report["requests"], report["errors"]), ("ACTIVE", 2, 5, 2))
+        self.assertEqual(report["events"][-1]["command"], "INVALID")
+        self.assertNotIn("private example", str(report))
+        self.assertEqual(s.handle(b"LAB:RESET\n"), b"LAB:RESET OK\n")
+        self.assertEqual(s.snapshot()["sequence"], 0)
+        self.assertEqual(s.snapshot()["state"], "IDLE")
+
+    def test_lab_server_tcp_udp(self):
+        from lab_simulator import LabServer
+        import socket
+        for protocol in ("TCP", "UDP"):
+            with self.subTest(protocol=protocol):
+                lab = LabServer(protocol=protocol, delay_ms=0)
+                try:
+                    host, port = lab.start()[:2]
+                    self.assertEqual(host, "127.0.0.1")
+                    self.assertGreater(port, 0)
+                    self.assertEqual(lab.request("PING"), "LAB:PONG")
+                    self.assertEqual(lab.request("START"), "LAB:ACTIVE")
+                    self.assertEqual(lab.request("NEXT"), "LAB:VALUE 1")
+                    self.assertEqual(lab.request("STOP"), "LAB:IDLE")
+                    self.assertEqual(lab.request("NEXT"), "LAB:ERROR NOT_ACTIVE")
+                    self.assertEqual(lab.state.snapshot()["requests"], 5)
+                    with self.assertRaises(ValueError):
+                        lab.request("OTHER")
+                    self.assertTrue(lab.running)
+                finally:
+                    lab.close()
+                self.assertFalse(lab.running)
+                with self.assertRaises(RuntimeError):
+                    lab.request("PING")
+
+    def test_lab_delay_and_lifecycle(self):
+        from lab_simulator import LabServer
+        import time
+        with self.assertRaises(ValueError):
+            LabServer(delay_ms=2001)
+        server = LabServer(delay_ms=80)
+        try:
+            server.start()
+            start = time.monotonic()
+            self.assertEqual(server.request("PING"), "LAB:PONG")
+            self.assertGreaterEqual(time.monotonic() - start, .06)
+        finally:
+            server.close()
+        self.assertFalse(server.running)
+        with self.assertRaises(RuntimeError):
+            server.start()
