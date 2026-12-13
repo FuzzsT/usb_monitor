@@ -460,7 +460,29 @@ def main():
                 root.update()
                 assert app.loopback.window.winfo_exists()
                 assert len(app.loopback.table['columns']) == 8
-                assert len(app.loopback.tabs.tabs()) == 4
+                assert len(app.loopback.tabs.tabs()) == 5
+                deadline = time.monotonic() + 12
+                while app.loopback.busy and time.monotonic() < deadline:
+                    root.update()
+                    time.sleep(.05)
+                assert not app.loopback.busy
+                ab = app.loopback.ab
+                assert ab.b.instate(["disabled"])
+                for slot in ("A", "B"):
+                    assert app.loopback.refresh(slot)
+                    assert not app.loopback.refresh(slot)
+                    deadline = time.monotonic() + 12
+                    while app.loopback.busy and time.monotonic() < deadline:
+                        root.update()
+                        time.sleep(.05)
+                    assert not app.loopback.busy
+                    assert ab.report()["baseline"] is not None
+                assert ab.report()["complete"]
+                assert ab.report()["after"] is not None
+                assert len(ab.table["columns"]) == 7
+                ab.clear()
+                assert ab.report() is None
+                assert ab.b.instate(["disabled"])
                 assert len(app.loopback.history_table['columns']) == 7
                 assert len(app.loopback.probe_table['columns']) == 7
                 app.loopback.start_probe()

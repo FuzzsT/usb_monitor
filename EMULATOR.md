@@ -137,3 +137,13 @@ wcześniejszych danych; nowy przebieg pozostaje w pamięci i przy ponownym
 włączeniu zapisu zostaje dopisany. Niezapisane przebiegi są tracone po
 zamknięciu diagnostyki. Przy problemie z bazą aplikacja pokazuje błąd
 i kontynuuje z historią w pamięci bez kasowania bazy.
+
+### Porównanie A/B localhost
+
+W USB Monitor i USB Emulator otwórz **Diagnostyka localhost → Porównanie A/B**.
+1. Kliknij **A · Przed** przed podłączeniem urządzenia lub uruchomieniem programu.
+2. Wykonaj obserwowaną czynność, następnie kliknij **B · Po**.
+3. Porównaj nowe, znikające i zmienione wpisy TCP/UDP. Filtruj po procesie, PID, adresie, porcie, protokole i rodzaju zmiany; opcjonalnie ukryj wildcard.
+4. **Eksport A/B JSON** zapisuje obie pełne migawki i wszystkie zmiany niezależnie od filtrów. Raport ogólny localhost zawiera także pole `comparison`. Nowe A kasuje poprzednie B, a kolejne B zawsze porównuje się z tym samym A.
+
+Migawki są pobierane na żądanie, nie z historii automatycznej. To korelacja czasowa metadanych, nie dowód, że konkretne gniazdo należy do urządzenia. Brak przechwytywania treści pakietów; połączenia krótkotrwałe i niedostępne dla systemowego odczytu mogą nie pojawić się w raporcie.

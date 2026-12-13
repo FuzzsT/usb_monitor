@@ -150,3 +150,13 @@ with socket.create_connection(("127.0.0.1", int(input("Port TCP? ")))) as client
 Zapisy są jawne i nie mają automatycznego limitu rozmiaru. Mogą zawierać numery seryjne i poufne dane. Nagrywaj własne urządzenia, kontroluj miejsce na dysku i usuwaj zbędne pliki po zatrzymaniu sesji. Używaj TCP tylko na zaufanym komputerze.
 
 Testy na Windows: `py -3 -m unittest -v`. Test fizyczny wykonaj na adapterze USB-COM z nadajnikiem znanych danych. Porównaj eksport BIN z nadanym ciągiem, odłącz adapter i sprawdź odbiór tych samych bajtów w kliencie TCP.
+
+### Porównanie A/B localhost
+
+W USB Monitor i USB Emulator otwórz **Diagnostyka localhost → Porównanie A/B**.
+1. Kliknij **A · Przed** przed podłączeniem urządzenia lub uruchomieniem programu.
+2. Wykonaj obserwowaną czynność, następnie kliknij **B · Po**.
+3. Porównaj nowe, znikające i zmienione wpisy TCP/UDP. Filtruj po procesie, PID, adresie, porcie, protokole i rodzaju zmiany; opcjonalnie ukryj wildcard.
+4. **Eksport A/B JSON** zapisuje obie pełne migawki i wszystkie zmiany niezależnie od filtrów. Raport ogólny localhost zawiera także pole `comparison`. Nowe A kasuje poprzednie B, a kolejne B zawsze porównuje się z tym samym A.
+
+Migawki są pobierane na żądanie, nie z historii automatycznej. To korelacja czasowa metadanych, nie dowód, że konkretne gniazdo należy do urządzenia. Brak przechwytywania treści pakietów; połączenia krótkotrwałe i niedostępne dla systemowego odczytu mogą nie pojawić się w raporcie.

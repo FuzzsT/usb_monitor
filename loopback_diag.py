@@ -1,6 +1,7 @@
 """Read-only inventory of localhost TCP/UDP endpoints; no packet payloads."""
 from datetime import datetime, timezone
 from collections import defaultdict, deque
+from copy import deepcopy
 import errno
 import ipaddress
 import socket
@@ -121,6 +122,54 @@ def diff_snapshots(previous, current):
         for row in new[len(remaining):]:
             emit("appeared", None, row)
     return events
+
+
+class SnapshotComparison:
+    """Explicit A/B observations independent of rolling history and filters."""
+    def __init__(self):
+        self.clear()
+
+    def clear(self):
+        self.baseline = self.after = None
+        self.changes = []
+
+    def capture(self, slot, report):
+        if slot == "A":
+            self.baseline = deepcopy(report)
+            self.after = None
+            self.changes = []
+        elif slot == "B":
+            if self.baseline is None:
+                raise ValueError("Capture A first")
+            self.after = deepcopy(report)
+            self.changes = diff_snapshots(self.baseline, self.after)
+        else:
+            raise ValueError("Expected A or B")
+
+    def matching(self, query="", kind="all", protocol="Wszystkie", include_wildcard=True):
+        query = query.strip().casefold()
+        result = []
+        for event in self.changes:
+            if kind != "all" and event["kind"] != kind:
+                continue
+            rows = [row for row in (event["before"], event["after"]) if row is not None]
+            if any((include_wildcard or row["scope"] != "wildcard")
+                   and (protocol == "Wszystkie" or row["protocol"] == protocol)
+                   and (not query or query in " ".join(str(v) for v in row.values()).casefold())
+                   for row in rows):
+                result.append(event)
+        return result
+
+    def report(self):
+        if self.baseline is None:
+            return None
+        counts = {kind: sum(event["kind"] == kind for event in self.changes)
+                  for kind in ("appeared", "disappeared", "changed")}
+        return deepcopy(dict(schema=1, baseline=self.baseline, after=self.after,
+                             complete=self.after is not None, changes=self.changes,
+                             counts=counts,
+                             note="Temporal association only, not proof of device ownership. "
+                                  "Endpoint metadata only; short-lived or inaccessible sockets may be absent."))
 
 
 class History:

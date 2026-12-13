@@ -10,6 +10,7 @@ from tkinter import filedialog, messagebox, ttk
 
 import loopback_diag
 from lab_ui import LabPanel
+from loopback_ab_ui import ABPanel
 
 
 def display_time(iso):
@@ -48,6 +49,7 @@ class LoopbackWindow:
         self.probes = []
         self.probe_busy = False
         self.busy = False
+        self.capture_slot = None
         self.auto = tk.BooleanVar(master=self.window, value=False)
         self.wildcard = tk.BooleanVar(master=self.window, value=True)
         self.protocol = tk.StringVar(master=self.window, value="Wszystkie")
@@ -85,6 +87,8 @@ class LoopbackWindow:
             widget.rowconfigure(1, weight=1)
         self.lab = LabPanel(self.tabs, storage_path=storage_path)
         self.tabs.add(self.lab, text="Symulator LAB")
+        self.ab = ABPanel(self.tabs, self.refresh)
+        self.tabs.add(self.ab, text="Porównanie A/B")
         filters = ttk.Frame(endpoints)
         filters.grid(row=0, column=0, sticky="ew", pady=(0, 8))
         filters.columnconfigure(1, weight=1)
@@ -157,10 +161,12 @@ class LoopbackWindow:
         sx.grid(row=1, column=0, sticky="ew")
         return table
 
-    def refresh(self):
-        if self.busy:
-            return
+    def refresh(self, slot=None):
+        if self.busy or (slot == 'B' and self.ab.model.baseline is None):
+            return False
         self.busy = True
+        self.capture_slot = slot
+        self.ab.set_busy(True)
         self.refresh_button.state(["disabled"])
         self.status.set("Odczyt połączeń…")
 
@@ -171,6 +177,7 @@ class LoopbackWindow:
                 self.result.put((None, str(exc)))
 
         threading.Thread(target=worker, daemon=True).start()
+        return True
 
     def start_probe(self):
         if self.probe_busy:
@@ -194,6 +201,7 @@ class LoopbackWindow:
             pass
         else:
             self.busy = False
+            slot, self.capture_slot = self.capture_slot, None
             self.last_refresh = time.monotonic()
             self.refresh_button.state(["!disabled"])
             if error is not None:
@@ -206,6 +214,9 @@ class LoopbackWindow:
                 self.status.set("Zaktualizowano: " + display_time(report["observed_at"]))
                 self.render()
                 self.render_history()
+                if slot is not None:
+                    self.ab.capture(slot, report)
+            self.ab.set_busy(False)
         try:
             probes, error = self.probe_result.get_nowait()
         except queue.Empty:
@@ -277,7 +288,7 @@ class LoopbackWindow:
             try:
                 report = dict(self.report or {})
                 report.update(schema=2, history=list(self.history.events), history_dropped=self.history.dropped,
-                              self_tests=self.probes, lab=lab)
+                              self_tests=self.probes, lab=lab, comparison=self.ab.report())
                 Path(path).write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf8")
                 self.status.set("Zapisano raport: " + Path(path).name)
             except OSError as exc:

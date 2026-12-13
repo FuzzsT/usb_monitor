@@ -192,6 +192,43 @@ class Tests(unittest.TestCase):
         self.assertEqual(events[0]["kind"], "disappeared")
         self.assertEqual(events[0]["before"], row)
 
+    def test_snapshot_comparison(self):
+        from loopback_diag import SnapshotComparison
+        row = dict(protocol="TCP", family="IPv4", local="127.0.0.1:12345",
+                   remote="", scope="loopback", pid=8, state="LISTEN", process="before.exe")
+        removed = dict(row, local="127.0.0.1:12346")
+        updated = dict(row, state="CLOSE_WAIT", process="after.exe")
+        added = dict(row, protocol="UDP", local="0.0.0.0:12347", scope="wildcard",
+                     state="BOUND")
+        a = dict(rows=[row, removed], observed_at="t0")
+        b = dict(rows=[updated, added], observed_at="t1")
+        comp = SnapshotComparison()
+        self.assertIsNone(comp.report())
+        with self.assertRaises(ValueError):
+            comp.capture("B", b)
+        comp.capture("A", a)
+        self.assertFalse(comp.report()["complete"])
+        row["state"] = "MUTATED"
+        comp.capture("B", b)
+        report = comp.report()
+        self.assertTrue(report["complete"])
+        self.assertEqual(report["counts"], dict(appeared=1, disappeared=1, changed=1))
+        changed = comp.matching(query="before.exe", kind="changed")
+        self.assertEqual(len(changed), 1)
+        self.assertEqual(changed[0]["before"]["state"], "LISTEN")
+        self.assertEqual(comp.matching(query="AFTER.EXE", kind="changed"), changed)
+        self.assertEqual(len(comp.matching(protocol="UDP")), 1)
+        self.assertEqual(len(comp.matching(include_wildcard=False)), 2)
+        report["baseline"]["rows"].clear()
+        self.assertEqual(len(comp.report()["baseline"]["rows"]), 2)
+        updated["process"] = "MUTATED"
+        self.assertEqual(comp.report()["after"]["rows"][0]["process"], "after.exe")
+        comp.capture("A", b)
+        self.assertFalse(comp.report()["complete"])
+        self.assertEqual(comp.report()["changes"], [])
+        comp.clear()
+        self.assertIsNone(comp.report())
+
     def test_isolated_tcp_udp_self_tests(self):
         from loopback_diag import self_test_all
         reports = self_test_all()
