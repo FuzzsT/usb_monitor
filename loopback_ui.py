@@ -11,6 +11,7 @@ from tkinter import filedialog, messagebox, ttk
 import loopback_diag
 from lab_ui import LabPanel
 from loopback_ab_ui import ABPanel
+from loopback_session_ui import SessionPanel
 
 
 def display_time(iso):
@@ -89,6 +90,8 @@ class LoopbackWindow:
         self.tabs.add(self.lab, text="Symulator LAB")
         self.ab = ABPanel(self.tabs, self.refresh)
         self.tabs.add(self.ab, text="Porównanie A/B")
+        self.session = SessionPanel(self.tabs, self.refresh)
+        self.tabs.add(self.session, text="Sesja obserwacji")
         filters = ttk.Frame(endpoints)
         filters.grid(row=0, column=0, sticky="ew", pady=(0, 8))
         filters.columnconfigure(1, weight=1)
@@ -167,6 +170,7 @@ class LoopbackWindow:
         self.busy = True
         self.capture_slot = slot
         self.ab.set_busy(True)
+        self.session.set_busy(True)
         self.refresh_button.state(["disabled"])
         self.status.set("Odczyt połączeń…")
 
@@ -217,6 +221,8 @@ class LoopbackWindow:
                 if slot is not None:
                     self.ab.capture(slot, report)
             self.ab.set_busy(False)
+            self.session.record(report, error)
+            self.session.set_busy(False)
         try:
             probes, error = self.probe_result.get_nowait()
         except queue.Empty:
@@ -232,7 +238,8 @@ class LoopbackWindow:
                 self.export_button.state(["!disabled"])
         if self.lab.server is not None:
             self.export_button.state(["!disabled"])
-        if self.auto.get() and not self.busy and time.monotonic() - self.last_refresh >= 3:
+        interval = self.session.model.interval_s if self.session.model.running else 3
+        if (self.session.model.running or self.auto.get()) and not self.busy and time.monotonic() - self.last_refresh >= interval:
             self.refresh()
         self.timer = self.window.after(150, self.poll)
 
@@ -288,7 +295,8 @@ class LoopbackWindow:
             try:
                 report = dict(self.report or {})
                 report.update(schema=2, history=list(self.history.events), history_dropped=self.history.dropped,
-                              self_tests=self.probes, lab=lab, comparison=self.ab.report())
+                              self_tests=self.probes, lab=lab, comparison=self.ab.report(),
+                              observation=self.session.report())
                 Path(path).write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf8")
                 self.status.set("Zapisano raport: " + Path(path).name)
             except OSError as exc:
@@ -296,5 +304,6 @@ class LoopbackWindow:
 
     def close(self):
         self.window.after_cancel(self.timer)
+        self.session.model.stop("window_closed")
         self.lab.close()
         self.window.destroy()

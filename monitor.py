@@ -735,7 +735,7 @@ if __name__ == "__main__":
                 assert app.tree.cget("xscrollcommand")
                 app.open_loopback(storage_path=DATA / "test-lab.sqlite3")
                 root.update()
-                assert len(app.loopback.tabs.tabs()) == 5
+                assert len(app.loopback.tabs.tabs()) == 6
                 deadline = time.monotonic() + 12
                 while app.loopback.busy and time.monotonic() < deadline:
                     root.update()
@@ -768,6 +768,20 @@ if __name__ == "__main__":
                 ab.clear()
                 assert ab.report() is None
                 assert ab.b.instate(["disabled"])
+                observer = app.loopback.session
+                observer.interval.set("1")
+                assert observer.start()
+                deadline = time.monotonic() + 18
+                while (len(observer.model.samples) < 2 or app.loopback.busy) and time.monotonic() < deadline:
+                    root.update()
+                    time.sleep(.05)
+                observer.stop()
+                assert len(observer.model.samples) >= 2
+                assert all(row["status"] == "ok" for row in observer.model.samples)
+                assert len(observer.timeline.get_children()) == len(observer.model.samples)
+                assert not observer.report()["running"]
+                observer.clear(confirm=False)
+                assert observer.report() is None
                 app.loopback.start_probe()
                 deadline = time.monotonic() + 12
                 while app.loopback.probe_busy and time.monotonic() < deadline:

@@ -272,6 +272,53 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             group_changes([], "unknown")
 
+    def test_observation_session_limits_and_gaps(self):
+        from loopback_session import ObservationSession
+        row = dict(protocol="TCP", family="IPv4", local="127.0.0.1:12000",
+                   remote="", scope="loopback", pid=7, state="LISTEN", process="lab.exe")
+        a = dict(rows=[row], observed_at="2026-01-01T12:00:00+00:00")
+        b = dict(rows=[dict(row, state="CLOSE_WAIT"), dict(row, local="127.0.0.1:12001")],
+                 observed_at="2026-01-01T12:00:02+00:00")
+        c = dict(rows=[], observed_at="2026-01-01T12:00:03+00:00")
+        session = ObservationSession(sample_limit=4, event_limit=2)
+        self.assertIsNone(session.report())
+        self.assertIsNone(session.record(a))
+        with self.assertRaises(ValueError):
+            session.start(2)
+        session.start(1)
+        with self.assertRaises(ValueError):
+            session.start(1)
+        with self.assertRaises(ValueError):
+            session.clear()
+        first = session.record(a)
+        self.assertEqual((first["rows"], first["tcp"], first["appeared"]), (1, 1, 0))
+        a["rows"][0]["state"] = "MUTATED"
+        session.record(error="access denied")
+        sample = session.record(b)
+        self.assertEqual(sample["gap_errors"], 1)
+        self.assertEqual(sample["previous_observed_at"], first["observed_at"])
+        self.assertEqual((sample["appeared"], sample["changed"]), (1, 1))
+        changed = next(e for e in session.events_for(3) if e["kind"] == "changed")
+        self.assertEqual(changed["before"]["state"], "LISTEN")
+        session.record(c)
+        self.assertFalse(session.running)
+        report = session.report()
+        self.assertEqual(report["stop_reason"], "sample_limit")
+        self.assertEqual(report["counts"], dict(appeared=1, changed=1, disappeared=2))
+        self.assertEqual(report["errors"], 1)
+        self.assertEqual(report["dropped_events"], 2)
+        self.assertEqual(len(report["events"]), 2)
+        self.assertEqual(len(report["samples"]), 4)
+        self.assertTrue(all(e["sample_index"] == 4 for e in report["events"]))
+        self.assertIsNone(session.record(b))
+        report["samples"].clear()
+        self.assertEqual(len(session.report()["samples"]), 4)
+        session.clear()
+        self.assertIsNone(session.report())
+        session.start()
+        session.stop()
+        self.assertEqual(session.report()["stop_reason"], "manual")
+
     def test_isolated_tcp_udp_self_tests(self):
         from loopback_diag import self_test_all
         reports = self_test_all()
