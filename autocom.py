@@ -39,12 +39,9 @@ def classify(raw):
     return 0,"binary"
 
 
-def sample(port, mode, stop, seconds=.55):
+def sample(port, mode, stop, seconds=1.5):
     settings=parse_uart(mode)
     port.apply_settings(settings)
-    if stop.wait(.07):
-        return b""
-    port.reset_input_buffer()
     data=bytearray()
     end=time.monotonic()+seconds
     while not stop.is_set() and time.monotonic()<end and len(data)<2048:
@@ -60,11 +57,14 @@ def probe(name, stop, progress):
     port.dtr=False
     port.rts=False
     results=[]
+    errors=[]
     def attempt(mode):
         progress(mode)
         try:
             raw=sample(port,mode,stop)
-        except (ValueError,serial.SerialException):
+        except (ValueError,serial.SerialException) as exc:
+            errors.append(f"{mode}: {exc}")
+            progress(errors[-1])
             return
         score,encoding=classify(raw)
         results.append((score,mode,encoding,len(raw)))
@@ -74,7 +74,7 @@ def probe(name, stop, progress):
             if stop.is_set():
                 break
             attempt(f"{rate} 8N1")
-        ranked=sorted(results,key=lambda x:-x[0])
+        ranked=sorted(results,key=lambda x:(-x[0],-x[3]))
         for _,mode,_,size in ranked[:2]:
             if size:
                 for framing in MODES[1:]:
@@ -85,7 +85,7 @@ def probe(name, stop, progress):
     if stop.is_set():
         raise RuntimeError("Anulowano Auto COM")
     if not results:
-        raise RuntimeError("Nie udało się odczytać parametrów portu.")
+        raise RuntimeError("Błędy odczytu COM: " + "; ".join(errors))
     return sorted(results,key=lambda x:-x[0])
 
 
