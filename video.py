@@ -325,9 +325,11 @@ class Video:
                     self.app.state.set("Kamera • OBS niedostępne")
             def report(msg):
                 self.app.messages.put((update,msg))
+            self.app.remember_target(path, "obs64.exe")
             self.launch("REC • OBS",path,lambda:camera_session(link,path,self.stop_event,self.preview,
                         switch,loop,report),True,True)
         else:
+            self.app.remember_target(path)
             self.launch("REC • obraz", path, lambda: record(link, path, self.stop_event, self.preview), True)
 
     def watch(self, virtual=False, path=None):

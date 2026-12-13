@@ -91,6 +91,17 @@ def running(name):
                            for p in psutil.process_iter(["name"], ad_value=None))
 
 
+def target_for(path):
+    side = path.with_suffix(path.suffix + ".target.json")
+    if side.is_file():
+        data = json.loads(side.read_text(encoding="utf-8-sig"))
+        name = data.get("target", "") if isinstance(data, dict) else ""
+        if isinstance(name, str) and Path(name).name == name and name.lower().endswith(".exe"):
+            return name
+        raise ValueError("Niepoprawna nazwa EXE w pliku powiązania.")
+    return "obs64.exe" if path.suffix.lower() in (".avi", ".mp4", ".mkv") else ""
+
+
 def check(p):
     p.validate()
     if p.mode == MODES[0]:
@@ -210,7 +221,7 @@ class App:
             widget = ttk.Combobox(box, values=MODES, textvariable=v, state="readonly") if key == "mode" else ttk.Entry(box, textvariable=v)
             widget.grid(row=i, column=1, sticky="ew", pady=3)
             self.controls.append(widget)
-        for i, label, fn in [(1,"Wybierz…",self.choose), (2,"Pobierz OBS",lambda: webbrowser.open("https://obsproject.com/download")),
+        for i, label, fn in [(1,"Wybierz…",self.choose), (2,"Pobierz OBS",self.install_obs),
                              (3,"Aplikacja…",self.target), (4,"Generuj",lambda: self.vars["serial"].set(Profile().serial))]:
             b = ttk.Button(box, text=label, command=fn)
             b.grid(row=i, column=2, sticky="ew", padx=5)
@@ -256,9 +267,26 @@ class App:
             self.vars["source"].set(path)
             ext = Path(path).suffix.lower()
             self.vars["mode"].set(MODES[4] if ext == ".jsonl" else MODES[0] if ext == ".json" else MODES[1])
-            if ext in (".avi", ".mp4", ".mkv") and not self.vars["target"].get():
-                self.vars["target"].set("obs64.exe")
+            self.vars["target"].set("")
+            try:
+                self.vars["target"].set(target_for(Path(path)))
+            except (OSError, ValueError) as exc:
+                messagebox.showwarning("Wybierz aplikację ręcznie", str(exc))
             self.describe()
+
+    def install_obs(self):
+        import subprocess
+        winget = shutil.which("winget.exe")
+        if not winget:
+            webbrowser.open("https://obsproject.com/download")
+            return
+        if messagebox.askyesno("OBS Studio", "Pobrać i zainstalować OBS Studio przez winget? Instalacja systemowa może wymagać uprawnień administratora."):
+            def install():
+                subprocess.run([winget, "install", "--id", "OBSProject.OBSStudio", "--exact",
+                                "--source", "winget", "--interactive"], check=True,
+                               creationflags=subprocess.CREATE_NEW_CONSOLE)
+                self.messages.put("Gotowe • sprawdź OBS Virtual Camera")
+            self.work(install)
 
     def target(self):
         path = filedialog.askopenfilename(filetypes=[("Program", "*.exe")])
@@ -324,7 +352,7 @@ class App:
             self.start()
 
     def ask(self, cmd):
-        if self.busy and getattr(self,"ready",False) and self.profile.mode == MODES[0]:
+        if self.busy and not self.messages.full() and getattr(self,"ready",False) and self.profile.mode == MODES[0]:
             s = self.session
             self.messages.put_nowait(f"{cmd} → {s.request(cmd)}   TX {s.tx}   RX {s.rx}")
 

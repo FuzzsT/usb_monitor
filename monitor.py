@@ -64,6 +64,18 @@ class App:
         ttk.Button(top,text="FIDO • Hello • Digi",command=lambda:diagnostics.show(self)).pack(side="right",padx=5)
         ttk.Button(top, text="Folder danych", command=lambda: os.startfile(DATA)).pack(side="right")
         ttk.Label(root, textvariable=self.health, padding=(12, 0)).pack(fill="x")
+        association = ttk.Frame(root)
+        association.pack(fill="x", padx=12)
+        self.player_target = tk.StringVar()
+        ttk.Label(association, text="Aplikacja do odtwarzania nowych nagrań").pack(side="left")
+        ttk.Entry(association, textvariable=self.player_target, width=28).pack(side="left", padx=6)
+
+        def select_target():
+            name = filedialog.askopenfilename(filetypes=[("Program", "*.exe")])
+            if name:
+                self.player_target.set(Path(name).name)
+        ttk.Button(association, text="Wybierz EXE…", command=select_target).pack(side="left")
+        ttk.Button(association, text="Wyczyść", command=lambda: self.player_target.set("")).pack(side="left")
         book = ttk.Notebook(root)
         book.pack(fill="both", expand=True, padx=10, pady=8)
         live, library = ttk.Frame(book, padding=10), ttk.Frame(book, padding=10)
@@ -428,11 +440,21 @@ class App:
             settings[d["id"]] = d
             save(DATA / "uart.json",settings)
         self.rec = Recording(SESSIONS / (filename()+".jsonl"), d, baud)
+        self.remember_target(Path(self.rec.file.name))
         self.note("REC  " + d["id"])
         if cycle:
             self.state.set("REC • odłącz urządzenie po bezpiecznym wysunięciu i poczekaj")
         else:
             self.open_port(d)
+
+    def remember_target(self, path, default=""):
+        target = self.player_target.get().strip() or default
+        if target:
+            try:
+                path.with_suffix(path.suffix + ".target.json").write_text(
+                    json.dumps({"target": Path(target).name}), encoding="utf8")
+            except OSError as exc:
+                self.note("Nie zapisano aplikacji: " + str(exc))
 
     def cancel_retry(self):
         if self.retry_job:

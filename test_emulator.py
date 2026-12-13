@@ -32,3 +32,55 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             s.request('INVALID')
         self.assertEqual(s.tx, 2)
+
+    def test_application(self):
+        from usb_emulator import target_for
+        with TemporaryDirectory() as folder:
+            video = Path(folder) / "camera.avi"
+            self.assertEqual(target_for(video), "obs64.exe")
+            side = video.with_suffix(".avi.target.json")
+            side.write_text('{"target":"example.exe"}')
+            self.assertEqual(target_for(video), "example.exe")
+            side.write_text('{"target":"../example.exe"}')
+            with self.assertRaises(ValueError):
+                target_for(video)
+            self.assertEqual(target_for(Path(folder) / "other.jsonl"), "")
+
+    def test_app_cycle(self):
+        from usb_emulator import supervise
+        from threading import Event
+        from unittest.mock import patch
+        stop = Event()
+        log = []
+        def report(msg):
+            log.append(msg)
+            if log.count("Czekam na example.exe") == 2:
+                stop.set()
+        with patch("usb_emulator.running", side_effect=[True, True, False, False, True]):
+            supervise(Profile(target="example.exe", delay=0), stop, report)
+        self.assertEqual(sum(m.startswith("Start") for m in log), 1)
+        self.assertEqual(log.count("Czekam na example.exe"), 2)
+
+    def test_interactive_loopback(self):
+        import json
+        import socket
+        import threading
+        import engine
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "recording.jsonl"
+            events = [{"event":"start","device":{"id":"TEST"},"ms":0},
+                      {"event":"tx","hex":"50494e47","ms":0},
+                      {"event":"rx","hex":"504f4e47","ms":1},
+                      {"event":"stop","ms":2}]
+            path.write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf8")
+            stop = threading.Event()
+            peers = []
+            def report(msg):
+                if msg.startswith("Połącz klienta TCP"):
+                    port = int(msg.rsplit(":", 1)[1])
+                    sock = socket.create_connection(("127.0.0.1", port), timeout=3)
+                    peers.append(sock)
+                    self.addCleanup(sock.close)
+                    sock.sendall(b"PING")
+            engine.replay(path, stop, report, interactive=True)
+            self.assertEqual(peers[0].makefile("rb").read(), b"PONG")

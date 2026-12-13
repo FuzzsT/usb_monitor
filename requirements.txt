@@ -4,3 +4,4 @@ opencv-python-headless==4.12.0.88
 pyvirtualcam==0.14.0
 pywin32==311
 greaseweazle @ git+https://github.com/keirf/greaseweazle.git@a0ae343d7e2603b9f3fdc0149ef8e89de5399f58
+psutil==7.0.0
