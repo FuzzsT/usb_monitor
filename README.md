@@ -143,3 +143,9 @@ Testy na Windows: `py -3 -m unittest -v`. Test fizyczny wykonaj na adapterze USB
 - Specyfikacja protokołu: https://art-net.org.uk/downloads/art-net.pdf. Testy: `python -m unittest -v test_artnet test_app`.
 
 Test zbudowanego EXE: `USB_Monitor.exe --test-artnet` (kod 0 po powodzeniu; błąd zapisuje `artnet-test-error.txt`).
+
+### 1.7.1: analiza offline diagnostyki połączeń
+
+- **Analizuj ZIP diagnostyczny** odczytuje ograniczone metadane archiwum bez rozpakowywania plików i bez odtwarzania pakietów. Raportuje profile PnP, dostępne sesje RX/TX, wykryte pliki USBPcap oraz deklarowane statystyki. Pomija numery seryjne. Profil PnP bez danych nie jest sesją komunikacyjną.
+- **Porównaj raporty gniazd JSON** odczytuje dwa raporty zawierające listę `rows`. Porównuje lokalne gniazda UDP 6454 i ich właścicieli, nie łączy się z procesami. Stan BOUND nie potwierdza transmisji ArtDMX.
+- Jeśli UDP 6454 jest już otwarty przez kontroler oświetlenia, użyj drugiego komputera do odbioru Art-Net. Nie zatrzymuj kontrolera i nie wymuszaj współdzielenia portu.

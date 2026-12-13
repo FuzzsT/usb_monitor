@@ -1,8 +1,9 @@
 """Tk front end for passive Art-Net monitoring and the isolated self-test."""
 import threading
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, filedialog
 import artnet
+import connection_audit
 
 
 class ArtNet:
@@ -11,6 +12,7 @@ class ArtNet:
         self.signal = None
         self.testing = False
         self.probing = False
+        self.auditing = False
         page = ttk.Frame(book, padding=12)
         book.add(page, text="   Art-Net   ")
         ttk.Label(page, text="Diagnostyka Art-Net (odbiór UDP, bez fizycznego wyjścia DMX)").pack(anchor="w")
@@ -32,6 +34,10 @@ class ArtNet:
         self.target.pack(side="left", padx=6)
         self.probe_button = ttk.Button(probe, text="ArtPoll • sprawdź połączenie", command=self.probe)
         self.probe_button.pack(side="left", padx=3)
+        audit_bar = ttk.Frame(page)
+        audit_bar.pack(fill="x", pady=(0, 8))
+        ttk.Button(audit_bar, text="Analizuj ZIP diagnostyczny", command=self.import_archive).pack(side="left", padx=3)
+        ttk.Button(audit_bar, text="Porównaj raporty gniazd JSON", command=self.import_endpoints).pack(side="left", padx=3)
         self.state = tk.StringVar(value="STOPPED • port UDP 6454")
         self.stats = tk.StringVar(value="Brak pomiaru")
         self.result = tk.StringVar(value="Test lokalny nie został uruchomiony.")
@@ -43,6 +49,48 @@ class ArtNet:
                               "Jeżeli inna aplikacja zajmuje UDP 6454, użyj osobnego komputera. "
                               "Test lokalny nie potwierdza wyjścia grandMA3 ani dostępnych parametrów."),
                   wraplength=790).pack(anchor="w", pady=8)
+
+    def import_archive(self):
+        if self.auditing:
+            return
+        path = filedialog.askopenfilename(parent=self.app.root, title="Archiwum USB Monitor",
+                                          filetypes=[("Archiwa ZIP", "*.zip")])
+        if path:
+            self.run_audit(lambda:connection_audit.format_report(connection_audit.audit(path)))
+
+    def import_endpoints(self):
+        if self.auditing:
+            return
+        chosen = []
+        for title in ("Raport PRZED", "Raport PO"):
+            path = filedialog.askopenfilename(parent=self.app.root, title=title,
+                                              filetypes=[("Raport JSON", "*.json")])
+            if not path:
+                return
+            chosen.append(path)
+        self.run_audit(lambda:connection_audit.compare_endpoints(*chosen))
+
+    def run_audit(self, fn):
+        self.auditing = True
+        self.result.set("INITIALIZING • analiza offline…")
+        def done(report):
+            self.auditing = False
+            self.result.set("Raport analizy offline gotowy.")
+            win = tk.Toplevel(self.app.root)
+            win.title("Raport połączenia")
+            win.geometry("850x500")
+            view = tk.Text(win, wrap="word", font=("Consolas", 10))
+            scroll = ttk.Scrollbar(win, command=view.yview)
+            view.configure(yscrollcommand=scroll.set)
+            scroll.pack(side="right", fill="y")
+            view.pack(fill="both", expand=True)
+            view.insert("1.0", report)
+            view.config(state="disabled")
+        def failed(error):
+            self.auditing = False
+            self.result.set("FAIL • " + error)
+            self.app.note(error)
+        self.app.worker(fn, done, failed)
 
     def start(self):
         if self.signal is not None or self.probing:
