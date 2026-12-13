@@ -21,6 +21,14 @@ jobs:
       - run: python -m unittest -v
       - run: python -c "import engine,network; print(len(engine.scan()),len(network.adapters()))"
       - run: python -m PyInstaller --onefile --windowed --name USB_Monitor --add-data "scan.ps1;." --add-binary "gw.exe;." --add-binary "device.exe;." --add-binary "inventory.exe;." --add-binary "floppy.exe;." --add-binary "camera.exe;." --add-binary "serials.exe;." --collect-all pyvirtualcam monitor.py
+      - name: Test packaged Art-Net loopback
+        timeout-minutes: 2
+        run: |
+          $p = Start-Process -FilePath .\dist\USB_Monitor.exe -ArgumentList '--test-artnet' -Wait -PassThru
+          if ($p.ExitCode -ne 0) {
+            Get-Content "$env:LOCALAPPDATA\USB_Monitor\artnet-test-error.txt" -ErrorAction Continue
+            throw "Art-Net test failed with exit code $($p.ExitCode)"
+          }
       - name: Test packaged video capture and Tk preview
         timeout-minutes: 2
         run: |

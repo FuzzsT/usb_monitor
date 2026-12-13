@@ -131,3 +131,15 @@ with socket.create_connection(("127.0.0.1", int(input("Port TCP? ")))) as client
 Zapisy są jawne i nie mają automatycznego limitu rozmiaru. Mogą zawierać numery seryjne i poufne dane. Nagrywaj własne urządzenia, kontroluj miejsce na dysku i usuwaj zbędne pliki po zatrzymaniu sesji. Używaj TCP tylko na zaufanym komputerze.
 
 Testy na Windows: `py -3 -m unittest -v`. Test fizyczny wykonaj na adapterze USB-COM z nadajnikiem znanych danych. Porównaj eksport BIN z nadanym ciągiem, odłącz adapter i sprawdź odbiór tych samych bajtów w kliencie TCP.
+
+## Art-Net i inicjalizacja emulacji (1.7)
+
+- Zakładka **Art-Net**: wybierz lokalny IPv4 lub pozostaw `0.0.0.0`, kliknij **Inicjuj odbiór**. Dopiero udany bind UDP 6454 uruchamia stan WAITING; błąd bind jest wyświetlany bez wymuszania współdzielenia portu.
+- DISCOVERY oznacza odebrany ArtPoll lub ArtPollReply. STREAMING oznacza prawidłowy ArtDMX; STALE oznacza brak nowego ArtDMX przez >3 s. Liczniki pokazują osobno ruch i błędne pakiety. Art-Net Universe to adres 0–32767, niekoniecznie numer universe w interfejsie konsoli.
+- **Test lokalny** weryfikuje UDP, ArtPoll, syntetyczny ArtPollReply i ArtDMX na dwóch prywatnych gniazdach loopback z losowymi portami. Nie wysyła DMX do urządzeń scenicznych. PASS nie potwierdza zewnętrznej komunikacji, sterownika USB ani uprawnień sprzętowych.
+- **ArtPoll • sprawdź połączenie**: zatrzymaj odbiór, wpisz IPv4 rzeczywistego node'a, kliknij przycisk. Program wysyła jeden ArtPoll unicast z UDP 6454 i czeka do 3 sekund na poprawny ArtPollReply od podanego IP. Nie wysyła ArtDMX. PASS oznacza działające discovery wskazanego node'a, nie uprawnienia MA.
+- Monitor sieciowy jest pasywny: nie ogłasza node'a i nie odpowiada na ArtPoll. Aby sprawdzić rzeczywiste wyjście, użyj osobnego komputera w odizolowanej sieci testowej i ustaw kontroler na unicast do jego IPv4. W grandMA3 wymagane są dostępne parametry, włączone wyjście i poprawna konfiguracja universe. Użyj symulatora wyłącznie do testów, nie jako zamiennika autoryzowanego urządzenia MA.
+- Symulator TCP ma limit oczekiwania na klienta (60 s) i polecenie TX (30 s), zgłasza inicjalizację połączenia i poprawnie przerywa oczekiwanie po Stop. Symulator COM ma taki sam limit oczekiwania na polecenie. Nie tworzy fizycznego interfejsu USB ani nie odblokowuje parametrów.
+- Specyfikacja protokołu: https://art-net.org.uk/downloads/art-net.pdf. Testy: `python -m unittest -v test_artnet test_app`.
+
+Test zbudowanego EXE: `USB_Monitor.exe --test-artnet` (kod 0 po powodzeniu; błąd zapisuje `artnet-test-error.txt`).
