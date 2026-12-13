@@ -172,6 +172,8 @@ class Panel:
             self.app.worker(lambda:network.analyze_usb(Path(name)),self.notify,self.notify)
 
     def find_usb(self):
+        if self.active:
+            return self.notify("Zatrzymaj PCAP przed odświeżeniem źródeł.")
         self.book.select(self.page)
         self.device.set('')
         self.device['values'] = ()
@@ -180,7 +182,7 @@ class Panel:
         def done(items):
             self.usb = items
             self.device.set("")
-            self.device["values"] = [f"{hub} • {name}" for hub,addr,name in items]
+            self.device["values"] = [f"{hub} • USB address {addr} • {name}" for hub,addr,name in items]
             self.status.set("Wybierz adres sprzętu USB" if items else "Brak urządzeń USBPcap")
         self.app.worker(network.usbchoices,done,self.notify)
 
