@@ -384,7 +384,7 @@ class App:
         if str(d.get("category")).lower() in ("camera", "image") and messagebox.askyesno("Kamera", "Przejść do nagrywania obrazu? W zakładce Kamera kliknij Nagraj obraz. Wybierz Nie dla samych zdarzeń PnP."):
             return self.video.scan(d)
         baud = None
-        use_com = self.capture.get()
+        use_com = self.capture.get() and bool(re.fullmatch(r"COM[0-9]+", d.get("port","")))
         if not use_com and re.fullmatch(r"COM[0-9]+", d["port"]):
             use_com = messagebox.askyesnocancel("COM", f"Otworzyć {d['port']} i rejestrować dane? Opcja Nie zapisze tylko zdarzenia.")
             if use_com is None:
