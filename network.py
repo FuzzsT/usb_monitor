@@ -229,9 +229,9 @@ def analyze_usb(path):
         while block := f.read(16):
             if len(block)!=16:
                 raise ValueError("Niepełny rekord")
-            size = struct.unpack_from("<I",block,8)[0]
-            if size>16777216:
-                raise ValueError("Zbyt duży rekord")
+            sec, usec, size, original = struct.unpack("<IIII", block)
+            if usec >= 1000000 or size > 16777216 or size > original:
+                raise ValueError("Niepoprawne metadane rekordu PCAP")
             data = f.read(size)
             if len(data)!=size:
                 raise ValueError("Ucięty rekord")
