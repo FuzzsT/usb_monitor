@@ -187,11 +187,13 @@ class Panel:
         self.app.worker(network.usbchoices,done,self.notify)
 
     def start(self,usb):
+        if self.app.rec or self.app.play or self.app.probing or self.app.video.busy:
+            return self.notify("Zatrzymaj poprzednią sesję Record, Replay, Auto COM lub Video.")
         if self.active:
             return self.notify("Trwa nagrywanie PCAP")
         if usb:
             idx = self.device.current()
-            if idx<0:
+            if not 0 <= idx < len(self.usb):
                 return self.notify("Najpierw odśwież źródła USBPcap i wybierz urządzenie")
             item = self.usb[idx]
             name = str(item)
