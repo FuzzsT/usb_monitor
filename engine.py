@@ -336,7 +336,7 @@ class VirtualClient:
         self.io.close()
 
 
-def replay(path, stop, report, tcp=False, interactive=False, speed=1, com=None):
+def replay(path, stop, report, tcp=False, interactive=False, speed=1, com=None, port=0):
     if speed not in (.25, .5, 1, 2, 4):
         raise ValueError("Niepoprawne tempo")
     if interactive:
@@ -355,7 +355,7 @@ def replay(path, stop, report, tcp=False, interactive=False, speed=1, com=None):
             client = VirtualClient(com, path)
             report(f"Symulator COM • {com}")
         elif tcp:
-            server.bind(("127.0.0.1", 0))
+            server.bind(("127.0.0.1", port))
             server.listen(1)
             server.settimeout(.3)
             report(f"Połącz klienta TCP z 127.0.0.1:{server.getsockname()[1]}")

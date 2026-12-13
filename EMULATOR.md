@@ -1,0 +1,14 @@
+# USB Emulator dla Windows x64
+
+Rozpakuj ZIP. Uruchom dist/USB_Emulator.exe. Python, OpenCV, pyvirtualcam i psutil są w EXE.
+Kreator zapisuje profil w %LOCALAPPDATA%\USB_Emulator\profile.json.
+
+1. Wybierz nagranie z %LOCALAPPDATA%\USB_Monitor\video lub sessions.
+2. Ustaw tryb i nazwę procesu, np. obs64.exe. Puste pole uruchamia od razu. Dopasowanie po nazwie procesu jest wyzwalaczem. Nie sprawdza, kto otworzył sprzęt.
+3. Ustaw S/N profilu. SN i PING działają w trybie testowym po starcie. Import device.json pokazuje dane źródła. Dopisek (ID) wskazuje fragment identyfikatora instancji, bez potwierdzenia numeru seryjnego.
+4. Zbuduj EXE tworzy folder Player z kopią programu, profilem i nagraniem. Przenoś cały folder. Uruchom jego EXE, pozostaw okno otwarte. Po zamknięciu docelowej aplikacji program wraca do oczekiwania. Stop kończy oczekiwanie. Nagranie i logi mogą zawierać dane prywatne.
+5. Kamera OBS zapętla obraz bez dźwięku. Zainstaluj OBS Studio z OBS Virtual Camera, jeśli brakuje sterownika. Przycisk otwiera stronę pobierania. Wyłącz nadawanie z OBS. W OBS dodaj źródło Urządzenie do przechwytywania wideo i wybierz OBS Virtual Camera. Inne aplikacje też mogą odebrać obraz. S/N profilu nie zmienia danych sterownika.
+6. TCP RX wysyła zapis jednemu lokalnemu klientowi na 127.0.0.1, domyślnie port 38001. TCP TX → RX oczekuje nagranych poleceń. Klient musi obsługiwać TCP. Oś czasu pokazuje zdarzenia JSONL. Sam zapis PnP nie zawiera obrazu ani protokołu USB. Po końcu sesji użyj Połącz ponownie.
+7. Program nie tworzy urządzenia PnP. Dla innych klas urządzeń potrzebny jest odpowiedni interfejs wyjściowy.
+
+Kompilacja ze źródeł na Windows z Pythonem 3.12 x64 przez build-emulator.bat.

@@ -1,0 +1,30 @@
+name: USB Emulator
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r emulator-requirements.txt
+      - run: python -m unittest -v test_emulator
+      - run: python -m PyInstaller --onefile --windowed --name USB_Emulator --collect-all pyvirtualcam usb_emulator.py
+      - name: Test player and generated EXE
+        timeout-minutes: 3
+        run: |
+          $p = Start-Process -FilePath .\dist\USB_Emulator.exe -ArgumentList '--self-test' -Wait -PassThru
+          if ($p.ExitCode -ne 0) {
+            Get-Content emulator-error.txt -ErrorAction Continue
+            throw "Test failed $($p.ExitCode)"
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: USB_Emulator-Windows-x64
+          path: |
+            dist/USB_Emulator.exe
+            EMULATOR.md
