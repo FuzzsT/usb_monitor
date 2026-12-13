@@ -99,3 +99,15 @@ class Tests(unittest.TestCase):
             events = [{"event":"start","device":{"id":"LAB"},"ms":0}, {"event":"rx","hex":"0102","ms":10}, {"event":"stop","ms":20}]
             path.write_text("".join(json.dumps(e)+"\\n" for e in events), encoding="utf8")
             self.assertIn("RX 2 B", recording_summary(path))
+
+    def test_recording_integrity(self):
+        from usb_emulator import file_digest, verify_recording
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "recording.avi"
+            path.write_bytes(b"abc")
+            digest = file_digest(path)
+            self.assertEqual(digest, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+            verify_recording(path, digest)
+            path.write_bytes(b"changed")
+            with self.assertRaises(ValueError):
+                verify_recording(path, digest)
