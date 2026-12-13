@@ -172,7 +172,7 @@ class Panel:
         if name:
             self.app.worker(lambda:network.analyze_usb(Path(name)),self.notify,self.notify)
 
-    def find_usb(self):
+    def find_usb(self, target=None):
         if self.usb_pending:
             return self.notify("Wyszukiwanie USBPcap już trwa.")
         if self.active:
@@ -182,13 +182,14 @@ class Panel:
         self.device['values'] = ()
         self.usb = []
         self.usb_pending = True
-        self.status.set('Wyszukiwanie adresów USBPcap…')
+        target_name = str((target or {}).get('name') or (target or {}).get('id') or '')
+        self.status.set('Wyszukiwanie adresów USBPcap…' + (' • ' + target_name if target_name else ''))
         def done(items):
             self.usb_pending = False
             self.usb = items
             self.device.set("")
             self.device["values"] = [f"{hub} • USB address {addr} • {name}" for hub,addr,name in items]
-            self.status.set("Wybierz adres sprzętu USB" if items else "Brak urządzeń USBPcap")
+            self.status.set(("Wybierz i zweryfikuj adres sprzętu USB" if items else "Brak urządzeń USBPcap") + (" • cel: " + target_name if target_name else ""))
         def failed(error):
             self.usb_pending = False
             self.notify(error)
