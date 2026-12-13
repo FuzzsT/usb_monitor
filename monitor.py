@@ -396,7 +396,7 @@ class App:
             if choose is None:
                 return
             if choose:
-                return self.panel.find_usb()
+                return self.panel.find_usb(d)
         if use_com:
             if self.drives.busy or "VID_1209&PID_4D69" in d["id"].upper() or "greaseweazle" in str(d.get("name")).lower():
                 self.drives.book.select(self.drives.page)
