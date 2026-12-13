@@ -25,6 +25,10 @@ BUNDLE = EXE.with_suffix(".profile.json")
 MODES = ("Test SN / PING", "Kamera OBS", "TCP RX", "TCP TX → RX", "Oś czasu")
 
 
+def valid_target(name):
+    return isinstance(name, str) and bool(re.fullmatch(r'[^<>:"/\\\\|?*\x00-\x1f]+\.exe', name, re.IGNORECASE))
+
+
 @dataclass
 class Profile:
     serial: str = field(default_factory=lambda: "LAB-" + uuid.uuid4().hex[:12].upper())
@@ -38,7 +42,7 @@ class Profile:
     def validate(self):
         if not re.fullmatch(r"[a-zA-Z0-9._-]{1,64}", self.serial):
             raise ValueError("S/N musi mieć 1–64 znaki ASCII (litery, cyfry, kropka, _ lub -).")
-        if self.target and (Path(self.target).name != self.target or not self.target.lower().endswith(".exe")):
+        if self.target and (not valid_target(self.target)):
             raise ValueError("Wpisz nazwę procesu, np. obs64.exe.")
         if self.mode not in MODES or not 0 <= self.delay <= 60000 or not 1024 <= self.port <= 65535:
             raise ValueError("Sprawdź tryb, opóźnienie (0–60000 ms) i port (1024–65535).")
@@ -96,7 +100,7 @@ def target_for(path):
     if side.is_file():
         data = json.loads(side.read_text(encoding="utf-8-sig"))
         name = data.get("target", "") if isinstance(data, dict) else ""
-        if isinstance(name, str) and Path(name).name == name and name.lower().endswith(".exe"):
+        if valid_target(name):
             return name
         raise ValueError("Niepoprawna nazwa EXE w pliku powiązania.")
     return "obs64.exe" if path.suffix.lower() in (".avi", ".mp4", ".mkv") else ""
