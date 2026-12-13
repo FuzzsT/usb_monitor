@@ -97,7 +97,7 @@ class Tests(unittest.TestCase):
         with TemporaryDirectory() as folder:
             path = Path(folder) / "sample.jsonl"
             events = [{"event":"start","device":{"id":"LAB"},"ms":0}, {"event":"rx","hex":"0102","ms":10}, {"event":"stop","ms":20}]
-            path.write_text("".join(json.dumps(e)+"\\n" for e in events), encoding="utf8")
+            path.write_text("".join(json.dumps(e)+"\n" for e in events), encoding="utf8")
             self.assertIn("RX 2 B", recording_summary(path))
 
     def test_recording_integrity(self):
