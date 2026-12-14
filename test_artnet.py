@@ -80,3 +80,70 @@ class ArtNetTests(unittest.TestCase):
                 thread.join(4)
             self.assertFalse(errors)
             self.assertFalse(thread.is_alive())
+
+
+class StreamTests(unittest.TestCase):
+    def test_partial_loss_and_source_identity(self):
+        streams = artnet.Streams()
+        a, b = ("127.0.0.1", 6454), ("127.0.0.2", 6454)
+        self.assertEqual(streams.snapshot(1, 3)["active"], 0)
+        streams.observe(a, 9, 512, 1)
+        streams.observe(b, 9, 16, 3)
+        streams.observe(b, 10, 64, 4)
+        self.assertEqual(streams.snapshot(4, 3)["active"], 3)
+        result = streams.snapshot(4.01, 3)
+        self.assertEqual((result["active"], result["stale"]), (2, 1))
+        self.assertEqual(result["silent"], [("127.0.0.1", 9)])
+        self.assertEqual(result["dmx_peer"], b)
+        streams.observe(a, 9, 128, 5)
+        self.assertEqual(streams.snapshot(5, 3)["stale"], 0)
+        self.assertEqual(streams.snapshot(9, 3)["active"], 0)
+
+    def test_bounded_history(self):
+        streams = artnet.Streams(limit=2)
+        for u in (1, 2, 1, 3):
+            streams.observe(("127.0.0.1", 6454), u, 2, 1)
+        result = streams.snapshot(5, 3)
+        self.assertEqual(result["evicted"], 1)
+        self.assertEqual([u for _, u in result["silent"]], [1, 3])
+
+    def test_poll_does_not_replace_dmx_source(self):
+        from unittest.mock import patch, MagicMock
+        stop = threading.Event()
+        frames = [(artnet._test_dmx(3), ("127.0.0.1", 6454)),
+                  (artnet._test_poll(), ("127.0.0.2", 6454))]
+        def read(_):
+            packet = frames.pop(0)
+            if not frames:
+                stop.set()
+            return packet
+        sock = MagicMock()
+        sock.recvfrom.side_effect = read
+        samples = []
+        with patch.object(artnet, "open_receiver") as receiver:
+            receiver.return_value.__enter__.return_value = sock
+            artnet.receive("127.0.0.1", stop, samples.append)
+        self.assertEqual(samples[-1]["peer"][0], "127.0.0.2")
+        self.assertEqual(samples[-1]["dmx_peer"][0], "127.0.0.1")
+        self.assertEqual(samples[-1]["status"], "STREAMING")
+
+    def test_partial_status_then_recovery(self):
+        from unittest.mock import patch, MagicMock
+        stop = threading.Event()
+        frames = iter([(1, 0), (2, 1), (2, 4), (1, 5)])
+        samples = []
+        sock = MagicMock()
+        with patch.object(artnet, "time") as clock, patch.object(artnet, "open_receiver") as receiver:
+            clock.monotonic.return_value = 0
+            receiver.return_value.__enter__.return_value = sock
+            def read(_):
+                universe, now = next(frames)
+                clock.monotonic.return_value = now
+                if now == 5:
+                    stop.set()
+                return artnet._test_dmx(universe), ("127.0.0.1", 6454)
+            sock.recvfrom.side_effect = read
+            artnet.receive("127.0.0.1", stop, samples.append)
+        self.assertIn("PARTIAL", [s["status"] for s in samples])
+        self.assertEqual(samples[-1]["status"], "STREAMING")
+        self.assertEqual(samples[-1]["active"], 2)

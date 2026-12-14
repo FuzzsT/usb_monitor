@@ -130,7 +130,6 @@ jobs:
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          PREVIOUS_HEAD: ${{ github.event.before }}
         shell: bash
         run: |
           set -euo pipefail
@@ -143,8 +142,6 @@ jobs:
             tag="$GITHUB_REF_NAME"
             test "$tag" = "v$version"
             extra+=(--verify-tag)
-          elif [[ "$GITHUB_EVENT_NAME" == push && "$version" == 1.7.5 && "$PREVIOUS_HEAD" == 51223338295c50ea72acd1592a3c83061b672b28 ]]; then
-            tag="v$version"
           else
             tag="v$version-rc.$GITHUB_RUN_NUMBER"
             extra+=(--prerelease)
@@ -154,7 +151,6 @@ jobs:
             exit 0
           fi
           cat > notes.md <<'NOTES'
-          USBPcap viewer adds device filtering, per-device comparison and CSV/JSON summary exports.
           Windows x64 and x86 distributions. Each ZIP contains USB Monitor and USB Emulator.
           The emulator is a local synthetic/recorded protocol test tool, not a physical USB device or hardware authorization emulator.
           OBS Virtual Camera is available only in the x64 build.

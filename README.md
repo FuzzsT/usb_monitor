@@ -171,3 +171,9 @@ W zakładce Sieć • PCAP • Ekrany kliknij „RX/TX pliku USB” i wybierz za
 W „RX/TX pliku USB” wybierz zakończone nagranie. Widok pokazuje pary magistrala:adres oraz ostrzeżenie o wielu adresach. Adres z raportu jest porównywany z numerem urządzenia w PCAP, jeśli JSON zawiera pole address. Ten numer może się zmienić po ponownym podłączeniu. Nie potwierdza tożsamości sprzętu.
 
 Eksport CSV zawiera sumy i liczniki endpointów (średnik, UTF-8 z BOM). Eksport JSON dodaje listę adresów i wynik porównania. Eksport pomija zawartość pakietów i wymaga nowej nazwy pliku. Filtr „Magistrala:adres” rozdziela urządzenia używające tych samych endpointów. Widok „Wszystkie” sumuje dane. Eksport obejmuje całe nagranie. W CSV po sumie występują wiersze z osobnymi kolumnami bus i address. JSON zawiera by_device i do 4096 znaków opisu porównania. Limit analizy wynosi 4096 par adres–endpoint. Porównanie starszych raportów obejmuje dostępne liczniki i adresy.
+
+## 1.7.6 — monitorowanie strumieni ArtDMX
+
+W zakładce Art-Net wybierz „Inicjuj odbiór”. WAITING oznacza oczekiwanie, DISCOVERY oznacza ruch ArtPoll lub ArtPollReply przed pierwszą ramką DMX. STREAMING oznacza aktywność wszystkich śledzonych strumieni. PARTIAL oznacza, że część strumieni zamilkła na ponad 3 sekundy, a STALE oznacza zanik wszystkich. Zaprzestanie nadawania może być celowe. Ponowne uruchomienie odbioru zeruje historię.
+
+Strumień jest identyfikowany przez źródłowy IPv4 i Universe. Liczniki dotyczą ostatnich 4096 par. Widok wymienia do pięciu najdłużej nieaktywnych par. ArtPoll i ArtPollReply nie zmieniają wskazania ostatniego nadawcy DMX.

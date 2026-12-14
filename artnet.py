@@ -3,6 +3,7 @@
 This module never transmits DMX onto a production network and does not
 emulate a manufacturer's USB device or change its authorizations.
 """
+from collections import OrderedDict
 import ipaddress
 import socket
 import struct
@@ -60,20 +61,48 @@ def open_receiver(host, port=PORT):
         raise
 
 
+class Streams:
+    """Keep only timing metadata, keyed by source IPv4 and Art-Net Port-Address."""
+    def __init__(self, limit=4096):
+        self.seen = OrderedDict()
+        self.limit = limit
+        self.evicted = 0
+        self.peer = self.universe = self.channels = self.last = None
+
+    def observe(self, peer, universe, channels, now):
+        key = (peer[0], universe)
+        self.seen[key] = now
+        self.seen.move_to_end(key)
+        if len(self.seen) > self.limit:
+            self.seen.popitem(last=False)
+            self.evicted += 1
+        self.peer, self.universe, self.channels, self.last = peer, universe, channels, now
+
+    def snapshot(self, now, timeout):
+        silent = [key for key, stamp in self.seen.items() if now - stamp > timeout]
+        return dict(active=len(self.seen) - len(silent), stale=len(silent),
+                    silent=silent[:5], evicted=self.evicted, dmx_peer=self.peer,
+                    universe=self.universe, channels=self.channels,
+                    age=None if self.last is None else round(now - self.last, 1))
+
+
 def receive(host, stop, report, port=PORT, stale_after=3.0):
     """Passive UDP monitor. Does not reply to ArtPoll or forward DMX."""
     counts = dict(poll=0, reply=0, dmx=0, invalid=0, other=0)
-    last_peer = last_dmx = None
-    universe = channels = None
+    last_peer = None
+    streams = Streams()
     next_report = 0
     with open_receiver(host, port) as sock:
         endpoint = sock.getsockname()
         def snapshot(now):
-            age = None if last_dmx is None else round(now - last_dmx, 1)
-            status = ("STREAMING" if age <= stale_after else "STALE") if age is not None else (
-                "DISCOVERY" if counts["poll"] or counts["reply"] else "WAITING")
-            report(dict(counts, endpoint=endpoint, status=status, peer=last_peer,
-                        universe=universe, channels=channels, age=age))
+            summary = streams.snapshot(now, stale_after)
+            if summary["active"]:
+                status = "PARTIAL" if summary["stale"] else "STREAMING"
+            elif summary["stale"]:
+                status = "STALE"
+            else:
+                status = "DISCOVERY" if counts["poll"] or counts["reply"] else "WAITING"
+            report(dict(counts, endpoint=endpoint, status=status, peer=last_peer, **summary))
         snapshot(time.monotonic())
         while not stop.is_set():
             try:
@@ -89,8 +118,7 @@ def receive(host, stop, report, port=PORT, stale_after=3.0):
                     counts[kind] += 1
                     last_peer = peer
                     if kind == "dmx":
-                        last_dmx = time.monotonic()
-                        universe, channels = info["universe"], info["size"]
+                        streams.observe(peer, info["universe"], info["size"], time.monotonic())
             now = time.monotonic()
             if now >= next_report:
                 snapshot(now)

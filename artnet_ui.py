@@ -119,9 +119,15 @@ class ArtNet:
             return
         host, port = data["endpoint"]
         self.state.set(f"{data['status']} • UDP {host}:{port}")
+        silent = ", ".join(f"{host} U{u}" for host, u in data["silent"])
+        if data["stale"] > len(data["silent"]):
+            silent += f" (+{data['stale'] - len(data['silent'])})"
+        if data["evicted"]:
+            silent += f"  • poza historią {data['evicted']}"
         self.stats.set(f"ArtPoll: {data['poll']}   ArtPollReply: {data['reply']}   ArtDMX: {data['dmx']}\n"
                        f"Błędne: {data['invalid']}   Inne: {data['other']}\n"
-                       f"Ostatni nadawca: {data['peer'] or '—'}\n"
+                       f"Ostatni Art-Net: {data['peer'] or '—'}   Ostatni DMX: {data['dmx_peer'] or '—'}\n"
+                       f"Strumienie aktywne: {data['active']}   Wygasłe: {data['stale']}   {silent}\n"
                        f"Universe (Art-Net): {data['universe']}   Kanały: {data['channels']}   "
                        f"Wiek DMX (s): {data['age']}")
 
