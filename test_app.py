@@ -54,6 +54,11 @@ class TestMonitor(unittest.TestCase):
             self.assertEqual(app.selected(), device)
             app.update({})
             self.assertIsNone(app.selected())
+            # The next GUI test runs a Tk event loop in the same thread.
+            # Cancel this isolated root's pending timers before deleting their commands.
+            for timer in root.tk.splitlist(root.tk.call("after", "info")):
+                root.after_cancel(timer)
+            self.assertFalse(root.tk.call("after", "info"))
             app.quit()
 
     def test_formats(self):
