@@ -66,6 +66,54 @@ class PcapValidationTests(unittest.TestCase):
             self.assertEqual(filtered["longest_gap"]["start_record"], 2)
             self.assertIsNone(network.usb_summary(path, endpoint=3)["longest_gap"])
 
+    def test_timeline_audit_and_legacy_events(self):
+        import json
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "trace.pcap"
+            data = bytearray(27)
+            struct.pack_into("<H", data, 0, 27)
+            struct.pack_into("<I", data, 10, 0xc0000011)
+            data[16], data[21] = 1, 129
+            path.write_bytes(network.pcap_header(249) + b"".join(
+                struct.pack("<IIII", 1, t, 27, 27) + data for t in (2, 1, 4)))
+
+            def audit(saved):
+                path.with_suffix(".json").write_text(json.dumps(saved), encoding="utf8")
+                return network.audit_usb(path)[1]
+
+            stats = network.usb_summary(path)
+            self.assertIn("zgodne", audit(stats))
+            for field, value in (("status", "0xC0010000"), ("elapsed_us", 0), ("record", 5),
+                                 ("device", "1:2"), ("endpoint", "0x01")):
+                events = stats["failed_completions"].copy()
+                events[1] = dict(events[1], **{field:value})
+                self.assertIn("zdarzenie 2 " + field, audit(dict(stats, failed_completions=events)))
+            self.assertIn("gap_us", audit(dict(stats, longest_gap=dict(stats["longest_gap"], gap_us=4))))
+            self.assertIn("tylko w PCAP", audit(dict(stats, longest_gap=None)))
+            self.assertIn("timestamp_regressions", audit(dict(stats, timestamp_regressions=0)))
+            self.assertIn("3 / 0", audit(dict(stats, failed_completions=[])))
+            del stats["longest_gap"], stats["timestamp_regressions"]
+            for entry in stats["failed_completions"]:
+                del entry["elapsed_us"]
+            self.assertIn("zgodne", audit(stats))
+            stats["failed_completions"][0]["status"] = "0xC0010000"
+            self.assertIn("status", audit(stats))
+
+    def test_invalid_timeline_metadata(self):
+        import json
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "trace.pcap"
+            path.write_bytes(network.pcap_header(249))
+            stats = network.usb_summary(path)
+            event = dict(record=1, device="0:1", endpoint="0x81", status="0xC0000011", elapsed_us=0)
+            for change in (dict(longest_gap={}), dict(timestamp_regressions=False),
+                           dict(failed_completions=[event]*257), dict(failed_completions=None),
+                           dict(failed_completions=[dict(event, elapsed_us=True)]),
+                           dict(failed_completions=[dict(event, status=None)]),
+                           dict(failed_completions=[dict(event, endpoint="0xXY")])):
+                path.with_suffix(".json").write_text(json.dumps(dict(stats, **change)), encoding="utf8")
+                self.assertIn("Niepoprawny", network.audit_usb(path)[1])
+
     def test_incomplete_stream_and_snaplen(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "bad.pcap"

@@ -11,7 +11,7 @@ from tkinter import ttk, filedialog, messagebox
 import artnet
 import engine
 
-VERSION = "1.7.8"
+VERSION = "1.7.9"
 
 
 def create_demo(path):

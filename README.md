@@ -1,4 +1,4 @@
-# USB Monitor + Emulator 1.7.8
+# USB Monitor + Emulator 1.7.9
 
 Polski monitor USB dla Windows 10/11 x64 oraz x86. Dane pozostają na komputerze.
 
@@ -199,4 +199,10 @@ Przycisk „Strumienie DMX” otwiera stan z chwili pomiaru lub z zakończenia o
 
 Tabela błędów i anulowań pokazuje numer rekordu, czas w sekundach od pierwszego rekordu PCAP, adres, endpoint i kod USBD. Filtr urządzenia działa na pierwszych 256 zdarzeniach z całego nagrania. Liczniki uwzględniają wszystkie zdarzenia. W JSON czas to `elapsed_us` w mikrosekundach.
 
-Najdłuższa przerwa w oknie dotyczy całego nagrania, również po zmianie filtra urządzenia. `longest_gap` podaje numery sąsiednich rekordów i dodatni odstęp w mikrosekundach (`gap_us`) lub ma wartość null przy braku dodatnich odstępów. Przy równych odstępach wybierany jest pierwszy. `timestamp_regressions` zlicza cofnięcia czasu. Przerwa w zapisie sama w sobie nie potwierdza odłączenia urządzenia. Porównanie z wcześniejszym JSON nadal dotyczy liczników i adresów. CSV zawiera podsumowanie.
+Najdłuższa przerwa w oknie dotyczy całego nagrania, również po zmianie filtra urządzenia. `longest_gap` podaje numery sąsiednich rekordów i dodatni odstęp w mikrosekundach (`gap_us`) lub ma wartość null przy braku dodatnich odstępów. Przy równych odstępach wybierany jest pierwszy. `timestamp_regressions` zlicza cofnięcia czasu. Przerwa w zapisie sama w sobie nie potwierdza odłączenia urządzenia. CSV zawiera podsumowanie.
+
+## 1.7.9 — porównanie zdarzeń PCAP i JSON
+
+Umieść raport JSON obok pliku PCAP pod tą samą nazwą bazową. Analiza porównuje dostępne liczniki, adresy i opcjonalne dane czasu. Dla pierwszych 256 błędów i anulowań sprawdza kolejno numer rekordu, urządzenie, endpoint, status USBD i czas od początku zapisu. Sprawdza też najdłuższą przerwę i liczbę cofnięć czasu. Różnice pokazuje w kolejności PCAP / JSON, a czasy podaje w mikrosekundach. Numer zdarzenia oznacza pozycję na liście błędów od 1.
+
+Starsze raporty bez listy zdarzeń lub czasów nadal działają. Komunikat zgodności określa zakres porównania. Zgodność metadanych nie potwierdza identyczności zawartości pakietów.

@@ -405,6 +405,54 @@ def _endpoint_diff(actual, rows, prefix=""):
     return differences
 
 
+def _timeline_diff(stats, saved):
+    """Compare optional metadata, including 1.7.7 events without timestamps."""
+    differences, checked = [], []
+    if "timestamp_regressions" in saved:
+        _check_counts(saved, ("timestamp_regressions",))
+        differences.extend(_compare_rows(stats, saved, ("timestamp_regressions",)))
+        checked.append("cofnięcia czasu")
+    if "longest_gap" in saved:
+        gap, actual = saved["longest_gap"], stats["longest_gap"]
+        fields = ("start_record", "end_record", "gap_us")
+        if gap is not None:
+            _check_counts(gap, fields)
+            if not 0 < gap["start_record"] < gap["end_record"] or not gap["gap_us"]:
+                raise ValueError
+        if gap is not None and actual is not None:
+            differences.extend(_compare_rows(actual, gap, fields, "longest_gap "))
+        elif gap is not actual:
+            differences.append("longest_gap tylko w " + ("PCAP" if actual else "JSON"))
+        checked.append("najdłuższa przerwa")
+    if "failed_completions" in saved:
+        events = saved["failed_completions"]
+        actual = stats["failed_completions"]
+        if not isinstance(events, list) or len(events) > 256:
+            raise ValueError
+        if len(events) != len(actual):
+            differences.append(f"failed_completions {len(actual)} / {len(events)}")
+        timed = "longest_gap" in saved or "timestamp_regressions" in saved or any(
+            isinstance(event, dict) and "elapsed_us" in event for event in events)
+        fields = ["record", "device", "endpoint", "status"]
+        if timed:
+            fields.append("elapsed_us")
+        for i, event in enumerate(events):
+            _check_counts(event, ("record",))
+            if not event["record"] or (timed and type(event.get("elapsed_us")) is not int):
+                raise ValueError
+            _device_key(event.get("device"))
+            for key, width in (("endpoint", 2), ("status", 8)):
+                value = event.get(key)
+                if (not isinstance(value, str) or len(value) != width + 2
+                        or value != f"0x{int(value, 16):0{width}X}"):
+                    raise ValueError
+            if i < len(actual):
+                differences.extend(_compare_rows(actual[i], event, fields, f"zdarzenie {i+1} "))
+        checked.append(f"zdarzenia USB ({len(events)} z {stats['errors']})" +
+                       (" z czasem" if timed and events else ""))
+    return differences, checked
+
+
 def _audit_usb(path):
     """Read PCAP once and compare counters with an optional legacy or current sidecar."""
     stats = usb_summary(path)
@@ -455,10 +503,14 @@ def _audit_usb(path):
                     raise ValueError
                 differences.extend(_endpoint_diff(current.get(d, {}), groups.get(d, {}), d + " "))
             scope += " według urządzeń"
+        timeline, checked = _timeline_diff(stats, saved)
+        differences.extend(timeline)
+        if checked:
+            scope += ", " + ", ".join(checked)
     except FileNotFoundError:
         return stats, "Brak raportu JSON obok nagrania."
     except (ValueError, RecursionError):
-        return stats, "Niepoprawny raport JSON lub brak wymaganych liczników."
+        return stats, "Niepoprawny raport JSON. Sprawdź liczniki, adresy i dane zdarzeń."
     except OSError:
         return stats, "Nie udało się odczytać raportu JSON."
     if differences:
