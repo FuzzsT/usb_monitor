@@ -54,6 +54,11 @@ class TestMonitor(unittest.TestCase):
             self.assertEqual(app.selected(), device)
             app.update({})
             self.assertIsNone(app.selected())
+            # The next GUI test runs a Tk event loop in the same thread.
+            # Cancel this isolated root's pending timers before deleting their commands.
+            for timer in root.tk.splitlist(root.tk.call("after", "info")):
+                root.tk.call("after", "cancel", timer)  # widgets own their Tcl commands
+            self.assertFalse(root.tk.call("after", "info"))
             app.quit()
 
     def test_formats(self):
@@ -108,3 +113,22 @@ class TestMonitor(unittest.TestCase):
             engine.Recording(path, dict(id="test")).close()
             with self.assertRaisesRegex(ValueError, "Brak danych RX"):
                 engine.replay(path, threading.Event(), print, tcp=True)
+
+    def test_connection_timeout_and_cancel(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "demo.jsonl"
+            rec = engine.Recording(path, dict(id="demo"), 9600)
+            rec.receive(b"hello")
+            rec.close()
+            with self.assertRaises(TimeoutError):
+                engine.replay(path, threading.Event(), lambda _:None, tcp=True, connect_timeout=.05)
+            stop = threading.Event()
+            engine.replay(path, stop, lambda _:stop.set(), tcp=True)
+            self.assertTrue(stop.is_set())
+
+    def test_command_timeout(self):
+        from unittest.mock import Mock
+        client = Mock()
+        with self.assertRaises(TimeoutError):
+            engine.expect_command(client, b"PING", threading.Event(), timeout=0)
+        client.recv.assert_not_called()

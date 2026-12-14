@@ -15,6 +15,7 @@ import numpy as np
 
 HELPER = Path(__file__).with_name("camera.exe")
 FPS = 20
+OBS_SUPPORTED = struct.calcsize('P') == 8
 
 
 def cameras():
@@ -203,11 +204,14 @@ class Video:
             ttk.Button(bar, text=label, command=fn).pack(side="left", padx=3)
         opts = ttk.Frame(page)
         opts.pack(fill="x", pady=5)
-        ttk.Checkbutton(opts, text="OBS na żywo",variable=self.broadcast).pack(side="left")
+        obs_state = "normal" if OBS_SUPPORTED else "disabled"
+        ttk.Checkbutton(opts, text="OBS na żywo" if OBS_SUPPORTED else "OBS (tylko x64)",
+                        variable=self.broadcast, state=obs_state).pack(side="left")
         ttk.Checkbutton(opts, text="Powtórz po odłączeniu", variable=self.auto).pack(side="left")
         ttk.Checkbutton(opts, text="Pętla", variable=self.loop).pack(side="left", padx=8)
         ttk.Button(opts, text="Odtwórz", command=self.watch).pack(side="left")
-        ttk.Button(opts, text="Wyślij do OBS Virtual Camera…", command=lambda: self.watch(True)).pack(side="left", padx=4)
+        ttk.Button(opts, text="Wyślij do OBS Virtual Camera…", command=lambda: self.watch(True),
+                   state=obs_state).pack(side="left", padx=4)
         ttk.Button(opts, text="Folder AVI", command=lambda: os.startfile(folder)).pack(side="right")
         ttk.Label(page, textvariable=self.status, wraplength=800).pack(fill="x")
         self.listbox = tk.Listbox(page, width=31, exportselection=False, height=6)
@@ -331,6 +335,8 @@ class Video:
             self.launch("REC • obraz", path, lambda: record(link, path, self.stop_event, self.preview), True)
 
     def watch(self, virtual=False, path=None):
+        if virtual and not OBS_SUPPORTED:
+            return self.status.set("OBS Virtual Camera dostępna tylko w wersji x64.")
         if not self.available():
             return
         if not path:
@@ -350,7 +356,8 @@ class Video:
 def packaged_test(root):
     """Check that the frozen app can capture, encode, display and decode locally."""
     import tempfile
-    import pyvirtualcam
+    if OBS_SUPPORTED:
+        import pyvirtualcam
     from types import SimpleNamespace
     root.withdraw()
     with tempfile.TemporaryDirectory() as directory:

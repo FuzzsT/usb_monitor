@@ -1,12 +1,23 @@
-# USB Monitor 1.6
+# USB Monitor + Emulator 1.7.9
 
-Polski monitor USB dla Windows 10/11 x64. Dane pozostają na komputerze.
+Polski monitor USB dla Windows 10/11 x64 oraz x86. Dane pozostają na komputerze.
 
 ## Start
 
-Po udanej kompilacji pobierz USB_Monitor-Windows-x64 z sekcji Artifacts w zakładce Actions, rozpakuj i uruchom USB_Monitor.exe. Alternatywnie pobierz źródła, rozpakuj ZIP i uruchom START.bat. Wersja źródłowa wymaga Python 3.11+ z Tk i launcherem py. Dla źródeł użyj Python 3.12 x64, wykonaj `py -3 -m pip install -r requirements.txt` i `build-camera.bat` (Visual Studio z C++ i Windows SDK). Wymagany jest Windows PowerShell z modułem PnpDevice.
+Pobierz ZIP z [najnowszego stabilnego wydania](https://github.com/FuzzsT/usb_monitor/releases/latest) i rozpakuj go do osobnego folderu.
 
-## USB Monitor 1.6
+| Windows | Archiwum | Monitor | Emulator |
+| --- | --- | --- | --- |
+| 64-bit | `USB_Monitor-and-Emulator-x64.zip` | `USB_Monitor-x64.exe` | `USB_Emulator-x64.exe` |
+| 32-bit | `USB_Monitor-and-Emulator-x86.zip` | `USB_Monitor-x86.exe` | `USB_Emulator-x86.exe` |
+
+Uruchom wybrany program z rozpakowanego folderu. Do uruchomienia plików EXE nie musisz instalować Pythona.
+
+### Uruchomienie ze źródeł
+
+Alternatywnie pobierz źródła, rozpakuj ZIP i uruchom START.bat. Wersja źródłowa wymaga Python 3.11+ z Tk i launcherem py. Dla źródeł użyj Python 3.12 x64, wykonaj `py -3 -m pip install -r requirements.txt` i `build-camera.bat` (Visual Studio z C++ i Windows SDK). Wymagany jest Windows PowerShell z modułem PnpDevice.
+
+## Funkcje monitora USB
 
 ### Identyfikacja i opóźniony start
 
@@ -85,7 +96,7 @@ Najpierw połącz się w Windows, aby utworzyć profil. W zakładce sieci klikni
 
 ## PCAP z Ethernetu i USB
 
-- Sieć wymaga [Npcap](https://npcap.com/) x64. Wybierz fizyczną kartę, sprawdź GUID i kliknij „PCAP sieci”. Zapis ramek Ethernet widzianych przez host, bez trybu promiscuous. Dla Wi-Fi to ruch interfejsu po konwersji do Ethernetu. Nie jest to zapis radiowy 802.11.
+- Sieć wymaga [Npcap](https://npcap.com/) zgodnego z architekturą programu. Wybierz fizyczną kartę, sprawdź GUID i kliknij „PCAP sieci”. Zapis ramek Ethernet widzianych przez host, bez trybu promiscuous. Dla Wi-Fi to ruch interfejsu po konwersji do Ethernetu. Nie jest to zapis radiowy 802.11.
 - USB wymaga [USBPcap](https://desowin.org/usbpcap/) z USBPcapCMD.exe i odpowiednich uprawnień. „Źródła USBPcap” → wybór kontrolera i adresu → „PCAP USB”. Nagrywaj tylko własny sprzęt testowy. Nie wybieraj urządzeń z danymi wrażliwymi. Po przepięciu odśwież źródła i nagraj nową sesję. Plik obejmuje transfery URB na wybranym adresie, bez gwarancji zapisania początkowej enumeracji i końcówki bufora przy Stop.
 - Jedna sesja PCAP naraz. Limit ok. 1 GiB lub 30 minut. Po „Stop PCAP” sprawdź liczbę pakietów, skrócenia oraz dla sieci zgłoszone straty. Pliki w %LOCALAPPDATA%\USB_Monitor\captures. Zapis zawiera jawne dane ruchu. Nie publikuj plików bez przeglądu. Kontrola struktury nie dowodzi kompletności sesji.
 - Do nauki na ROBE Pointe użyj wydzielonego przewodowego stanowiska i właściwego [ROBE Uploader, TB54 §6.1](https://www.robe.cz/res/downloads/tech_bulletins/TB54_ROBE_Uploader_manual_EN.pdf). Sprawdź zgodność wersji systemu wyświetlacza i konkretnej oprawy. Zacznij od rejestracji samego wykrywania urządzeń. Wybierz tę samą kartę w obu programach, rozpocznij PCAP przed wyszukiwaniem, zakończ po odpowiedzi i sprawdź w Wireshark oba kierunki ruchu oraz czas. Plik PCAP nie jest firmware. Do aktualizacji korzystaj wyłącznie z oprogramowania i procedury producenta. [Instrukcja Pointe](https://www.robe.cz/res/downloads/user_manuals/User_manual_Robin_Pointe.pdf) opisuje również ścieżkę DMX.
@@ -131,3 +142,67 @@ with socket.create_connection(("127.0.0.1", int(input("Port TCP? ")))) as client
 Zapisy są jawne i nie mają automatycznego limitu rozmiaru. Mogą zawierać numery seryjne i poufne dane. Nagrywaj własne urządzenia, kontroluj miejsce na dysku i usuwaj zbędne pliki po zatrzymaniu sesji. Używaj TCP tylko na zaufanym komputerze.
 
 Testy na Windows: `py -3 -m unittest -v`. Test fizyczny wykonaj na adapterze USB-COM z nadajnikiem znanych danych. Porównaj eksport BIN z nadanym ciągiem, odłącz adapter i sprawdź odbiór tych samych bajtów w kliencie TCP.
+
+## Art-Net i inicjalizacja emulacji (1.7)
+
+- Zakładka **Art-Net**: wybierz lokalny IPv4 lub pozostaw `0.0.0.0`, kliknij **Inicjuj odbiór**. Dopiero udany bind UDP 6454 uruchamia stan WAITING; błąd bind jest wyświetlany bez wymuszania współdzielenia portu.
+- DISCOVERY oznacza odebrany ArtPoll lub ArtPollReply. STREAMING oznacza prawidłowy ArtDMX; STALE oznacza brak nowego ArtDMX przez >3 s. Liczniki pokazują osobno ruch i błędne pakiety. Art-Net Universe to adres 0–32767, niekoniecznie numer universe w interfejsie konsoli.
+- **Test lokalny** weryfikuje UDP, ArtPoll, syntetyczny ArtPollReply i ArtDMX na dwóch prywatnych gniazdach loopback z losowymi portami. Nie wysyła DMX do urządzeń scenicznych. PASS nie potwierdza zewnętrznej komunikacji, sterownika USB ani uprawnień sprzętowych.
+- **ArtPoll • sprawdź połączenie**: zatrzymaj odbiór, wpisz IPv4 rzeczywistego node'a, kliknij przycisk. Program wysyła jeden ArtPoll unicast z UDP 6454 i czeka do 3 sekund na poprawny ArtPollReply od podanego IP. Nie wysyła ArtDMX. PASS oznacza działające discovery wskazanego node'a, nie uprawnienia MA.
+- Monitor sieciowy jest pasywny: nie ogłasza node'a i nie odpowiada na ArtPoll. Aby sprawdzić rzeczywiste wyjście, użyj osobnego komputera w odizolowanej sieci testowej i ustaw kontroler na unicast do jego IPv4. W grandMA3 wymagane są dostępne parametry, włączone wyjście i poprawna konfiguracja universe. Użyj symulatora wyłącznie do testów, nie jako zamiennika autoryzowanego urządzenia MA.
+- Symulator TCP ma limit oczekiwania na klienta (60 s) i polecenie TX (30 s), zgłasza inicjalizację połączenia i poprawnie przerywa oczekiwanie po Stop. Symulator COM ma taki sam limit oczekiwania na polecenie. Nie tworzy fizycznego interfejsu USB ani nie odblokowuje parametrów.
+- Specyfikacja protokołu: https://art-net.org.uk/downloads/art-net.pdf. Testy: `python -m unittest -v test_artnet test_app`.
+
+Test zbudowanego EXE: `USB_Monitor.exe --test-artnet` (kod 0 po powodzeniu; błąd zapisuje `artnet-test-error.txt`).
+
+### 1.7.1: analiza offline diagnostyki połączeń
+
+- **Analizuj ZIP diagnostyczny** odczytuje ograniczone metadane archiwum bez rozpakowywania plików i bez odtwarzania pakietów. Raportuje profile PnP, dostępne sesje RX/TX, wykryte pliki USBPcap oraz deklarowane statystyki. Pomija numery seryjne. Profil PnP bez danych nie jest sesją komunikacyjną.
+- **Porównaj raporty gniazd JSON** odczytuje dwa raporty zawierające listę `rows`. Porównuje lokalne gniazda UDP 6454 i ich właścicieli, nie łączy się z procesami. Stan BOUND nie potwierdza transmisji ArtDMX.
+- Jeśli UDP 6454 jest już otwarty przez kontroler oświetlenia, użyj drugiego komputera do odbioru Art-Net. Nie zatrzymuj kontrolera i nie wymuszaj współdzielenia portu.
+
+## Wydania 1.7.2 — monitor i emulator x64/x86
+
+- GitHub Actions buduje matrycę x64 i x86: **USB_Monitor** i osobny **USB_Emulator** na każdą architekturę, z weryfikacją nagłówków PE wszystkich EXE.
+- Emulator to samodzielny tester lokalny, oferujący odtwarzanie własnych nagrań RX/TX przez TCP lub istniejącą parę com0com oraz syntetyczny test PING/PONG i Art-Net loopback. Nie implementuje autoryzacji własnościowych urządzeń ani pełnego USB.
+- Pakiety przenośne zawierają oba EXE i instrukcję. Test w terminalu: `USB_Emulator-x64.exe --self-test` (analogicznie dla x86). Kod 0 oznacza poprawny test lokalny, nie podłączenie fizycznego sprzętu.
+- x86 ma wyłączone OBS Virtual Camera z powodu braku oficjalnego win32 wheel pyvirtualcam 0.14.0; lokalny podgląd, zapis i odtwarzanie AVI pozostają dostępne. Wymaga odpowiedniego Npcap/sterowników. Aparat fizyczny i instalacja na natywnym Windows 32-bit wymagają osobnego testu.
+- Workflow publikuje prerelease z gałęzi rozwojowej po sukcesie obu architektur; wydanie stabilne powstaje po przesłaniu tagu `v<wersja>` lub przy jednorazowej publikacji z określonego commitu RC po przejściu tych samych testów. Przed scaleniem lub produkcyjnym wdrożeniem sprawdź sprzęt fizyczny.
+
+## 1.7.3 — diagnostyka USBPcap
+
+Weryfikacja i analiza korzystają ze wspólnego czytnika PCAP. Raport JSON przy nagraniu USB zawiera statystyki per adres endpointu (np. 0x81), liczbę skróconych rekordów oraz błędnych zakończeń USB. Liczniki RX/TX obejmują zapisane bajty danych. W Pythonie można wybrać endpoint przez network.usb_summary(path, endpoint=0x81). Dane wielu urządzeń o tym samym adresie endpointu w importowanym pliku są sumowane.
+
+## 1.7.4 — porównanie nagrania z raportem
+
+W zakładce Sieć • PCAP • Ekrany kliknij „RX/TX pliku USB” i wybierz zakończone nagranie PCAP. Program odczyta plik JSON o takiej samej nazwie w tym samym folderze i pokaże różnice w kolejności PCAP / JSON. Sprawdza sumy RX, TX, liczbę rekordów i skróceń oraz liczbę błędów, jeśli raport ją zawiera. Jeśli JSON zawiera sekcję endpoints, program sprawdza również pięć liczników każdego endpointu i wskazuje adresy obecne tylko w jednym pliku. Starsze raporty bez tej sekcji pozwalają sprawdzić tylko sumy. Tabela endpointów pochodzi z PCAP. Oryginały pozostają bez zmian.
+
+## 1.7.5 — eksport analizy USB
+
+W „RX/TX pliku USB” wybierz zakończone nagranie. Widok pokazuje pary magistrala:adres oraz ostrzeżenie o wielu adresach. Adres z raportu jest porównywany z numerem urządzenia w PCAP, jeśli JSON zawiera pole address. Ten numer może się zmienić po ponownym podłączeniu. Nie potwierdza tożsamości sprzętu.
+
+Eksport CSV zawiera sumy i liczniki endpointów (średnik, UTF-8 z BOM). Eksport JSON dodaje listę adresów i wynik porównania. Eksport pomija zawartość pakietów i wymaga nowej nazwy pliku. Filtr „Magistrala:adres” rozdziela urządzenia używające tych samych endpointów. Widok „Wszystkie” sumuje dane. Eksport obejmuje całe nagranie. W CSV po sumie występują wiersze z osobnymi kolumnami bus i address. JSON zawiera by_device i do 4096 znaków opisu porównania. Limit analizy wynosi 4096 par adres–endpoint. Porównanie starszych raportów obejmuje dostępne liczniki i adresy.
+
+## 1.7.6 — monitorowanie strumieni ArtDMX
+
+W zakładce Art-Net wybierz „Inicjuj odbiór”. WAITING oznacza oczekiwanie, DISCOVERY oznacza ruch ArtPoll lub ArtPollReply przed pierwszą ramką DMX. STREAMING oznacza aktywność wszystkich śledzonych strumieni. PARTIAL oznacza, że część strumieni zamilkła na ponad 3 sekundy, a STALE oznacza zanik wszystkich. Zaprzestanie nadawania może być celowe. Ponowne uruchomienie odbioru zeruje historię.
+
+Strumień jest identyfikowany przez źródłowy IPv4 i Universe. Liczniki dotyczą ostatnich 4096 par. Widok wymienia do pięciu najdłużej nieaktywnych par. ArtPoll i ArtPollReply nie zmieniają wskazania ostatniego nadawcy DMX.
+
+Przycisk „Strumienie DMX” otwiera stan z chwili pomiaru lub z zakończenia odbioru. Kliknij „Odśwież”, żeby pobrać świeże dane. Tabela zawiera IPv4, Universe, stan, liczbę ramek od dodania do historii, ostatnią liczbę kanałów i czas od ostatniej ramki w ms. Filtr „Tylko wygasłe” obejmuje także eksport CSV (UTF-8 BOM, średnik). Plik zawiera adresy IP, bez wartości kanałów. Eksport wymaga nowej nazwy pliku.
+
+## 1.7.7 — odświeżanie i diagnostyka USB
+
+„Odśwież” zachowuje filtr w oknie strumieni. Po zatrzymaniu odbioru okno pokazuje ostatni pomiar. Eksport CSV zapisuje widok z chwili kliknięcia. Raport JSON USB zawiera w failed_completions do 256 pierwszych nieudanych zakończeń wraz z numerem rekordu (od 1), magistralą i adresem, endpointem i kodem USBD. Licznik errors obejmuje wszystkie takie zdarzenia, w tym anulowania.
+
+## 1.7.8 — czas zdarzeń USB
+
+Tabela błędów i anulowań pokazuje numer rekordu, czas w sekundach od pierwszego rekordu PCAP, adres, endpoint i kod USBD. Filtr urządzenia działa na pierwszych 256 zdarzeniach z całego nagrania. Liczniki uwzględniają wszystkie zdarzenia. W JSON czas to `elapsed_us` w mikrosekundach.
+
+Najdłuższa przerwa w oknie dotyczy całego nagrania, również po zmianie filtra urządzenia. `longest_gap` podaje numery sąsiednich rekordów i dodatni odstęp w mikrosekundach (`gap_us`) lub ma wartość null przy braku dodatnich odstępów. Przy równych odstępach wybierany jest pierwszy. `timestamp_regressions` zlicza cofnięcia czasu. Przerwa w zapisie sama w sobie nie potwierdza odłączenia urządzenia. CSV zawiera podsumowanie.
+
+## 1.7.9 — porównanie zdarzeń PCAP i JSON
+
+Umieść raport JSON obok pliku PCAP pod tą samą nazwą bazową. Analiza porównuje dostępne liczniki, adresy i opcjonalne dane czasu. Dla pierwszych 256 błędów i anulowań sprawdza kolejno numer rekordu, urządzenie, endpoint, status USBD i czas od początku zapisu. Sprawdza też najdłuższą przerwę i liczbę cofnięć czasu. Różnice pokazuje w kolejności PCAP / JSON, a czasy podaje w mikrosekundach. Numer zdarzenia oznacza pozycję na liście błędów od 1.
+
+Starsze raporty bez listy zdarzeń lub czasów nadal działają. Komunikat zgodności określa zakres porównania. Zgodność metadanych nie potwierdza identyczności zawartości pakietów.

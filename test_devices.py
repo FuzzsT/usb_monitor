@@ -1,5 +1,6 @@
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
+from types import SimpleNamespace
 from pathlib import Path
 import tempfile
 import threading
@@ -48,7 +49,11 @@ class DeviceTests(TestCase):
             self.assertIn("RX 3 B • TX 4 B",network.analyze_usb(path))
 
     def test_continuous_camera(self):
-        with tempfile.TemporaryDirectory() as folder, patch("pyvirtualcam.Camera") as camera:
+        # Exercise the OBS streaming logic independently of the optional wheel.
+        # The real x64 module is imported by the packaged x64 smoke test.
+        camera = MagicMock()
+        backend = SimpleNamespace(Camera=camera)
+        with tempfile.TemporaryDirectory() as folder, patch.dict("sys.modules", {"pyvirtualcam":backend}):
             messages = []
             video.camera_session("--test", Path(folder)/"cam.avi",threading.Event(),
                                  lambda *args:None,True,False,messages.append)

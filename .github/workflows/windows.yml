@@ -1,18 +1,44 @@
-name: Windows
-on: [push, workflow_dispatch]
+name: Windows Monitor + Emulator
+on:
+  push:
+    branches:
+      - '**'
+    tags:
+      - 'v*'
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   test-build:
+    name: Windows ${{ matrix.arch }} — monitor + emulator
     runs-on: windows-latest
-    timeout-minutes: 12
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            bits: 64
+            requirements: requirements.txt
+          - arch: x86
+            bits: 32
+            requirements: requirements-win32.txt
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install -r requirements.txt pyinstaller==6.16.0
-      - run: .\build-camera.bat
+          architecture: ${{ matrix.arch }}
+      - name: Verify interpreter architecture
+        run: python -c "import struct,sys; assert struct.calcsize('P') * 8 == int(sys.argv[1])" ${{ matrix.bits }}
+      - name: Install dependencies
+        run: python -m pip install -r ${{ matrix.requirements }} pyinstaller==6.16.0
+      - name: Build native helpers
+        run: .\build-camera.bat ${{ matrix.arch }}
       - run: .\device.exe --test
       - run: .\floppy.exe list
       - run: .\inventory.exe | Measure-Object
@@ -20,7 +46,32 @@ jobs:
       - run: Copy-Item dist/gw.exe gw.exe
       - run: python -m unittest -v
       - run: python -c "import engine,network; print(len(engine.scan()),len(network.adapters()))"
-      - run: python -m PyInstaller --onefile --windowed --name USB_Monitor --add-data "scan.ps1;." --add-binary "gw.exe;." --add-binary "device.exe;." --add-binary "inventory.exe;." --add-binary "floppy.exe;." --add-binary "camera.exe;." --add-binary "serials.exe;." --collect-all pyvirtualcam monitor.py
+      - name: Freeze USB Monitor
+        run: |
+          $extra = @()
+          if ('${{ matrix.arch }}' -eq 'x64') { $extra = @('--collect-all', 'pyvirtualcam') }
+          python -m PyInstaller --onefile --windowed --name USB_Monitor --add-data "scan.ps1;." --add-binary "gw.exe;." --add-binary "device.exe;." --add-binary "inventory.exe;." --add-binary "floppy.exe;." --add-binary "camera.exe;." --add-binary "serials.exe;." @extra monitor.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Freeze standalone USB Emulator
+        run: python -m PyInstaller --onefile --windowed --name USB_Emulator emulator.py
+      - name: Verify native PE architectures
+        run: python verify_pe.py ${{ matrix.arch }} device.exe inventory.exe floppy.exe camera.exe serials.exe gw.exe dist/USB_Monitor.exe dist/USB_Emulator.exe
+      - name: Test packaged Emulator (TCP + Art-Net loopback)
+        timeout-minutes: 2
+        run: |
+          $p = Start-Process -FilePath .\dist\USB_Emulator.exe -ArgumentList '--self-test' -Wait -PassThru
+          if ($p.ExitCode -ne 0) {
+            Get-Content "$env:LOCALAPPDATA\USB_Monitor\emulator-test-error.txt" -ErrorAction Continue
+            throw "Emulator test failed with exit code $($p.ExitCode)"
+          }
+      - name: Test packaged Art-Net loopback
+        timeout-minutes: 2
+        run: |
+          $p = Start-Process -FilePath .\dist\USB_Monitor.exe -ArgumentList '--test-artnet' -Wait -PassThru
+          if ($p.ExitCode -ne 0) {
+            Get-Content "$env:LOCALAPPDATA\USB_Monitor\artnet-test-error.txt" -ErrorAction Continue
+            throw "Art-Net test failed with exit code $($p.ExitCode)"
+          }
       - name: Test packaged video capture and Tk preview
         timeout-minutes: 2
         run: |
@@ -37,7 +88,76 @@ jobs:
             Get-Content "$env:LOCALAPPDATA\USB_Monitor\inventory-test-error.txt" -ErrorAction Continue
             throw "Device inventory test failed with exit code $($p.ExitCode)"
           }
+      - name: Assemble portable distribution and checksums
+        run: |
+          $arch = '${{ matrix.arch }}'
+          New-Item -ItemType Directory -Force release | Out-Null
+          Copy-Item dist/USB_Monitor.exe "release/USB_Monitor-$arch.exe"
+          Copy-Item dist/USB_Emulator.exe "release/USB_Emulator-$arch.exe"
+          Compress-Archive -LiteralPath "release/USB_Monitor-$arch.exe","release/USB_Emulator-$arch.exe","README.md" -DestinationPath "release/USB_Monitor-and-Emulator-$arch.zip"
+          Get-ChildItem release -File | Sort-Object Name | ForEach-Object {
+            "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name
+          } | Set-Content -Encoding ascii "release/SHA256-$arch.txt"
       - uses: actions/upload-artifact@v4
         with:
-          name: USB_Monitor-Windows-x64
-          path: dist/USB_Monitor.exe
+          name: USB-Monitor-and-Emulator-Windows-${{ matrix.arch }}
+          path: release/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish both architectures
+    needs: test-build
+    if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/upgrade/artnet-connection-init-v1.7'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: USB-Monitor-and-Emulator-Windows-*
+          path: release-assets
+          merge-multiple: true
+      - name: Validate release assets
+        working-directory: release-assets
+        run: |
+          for arch in x64 x86; do
+            test -s "USB_Monitor-$arch.exe"
+            test -s "USB_Emulator-$arch.exe"
+            test -s "USB_Monitor-and-Emulator-$arch.zip"
+            sha256sum -c "SHA256-$arch.txt"
+          done
+      - name: Create GitHub release
+        env:
+          PREVIOUS_HEAD: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(tr -d '\r\n' < VERSION)"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid VERSION"; exit 1
+          fi
+          extra=()
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tag="$GITHUB_REF_NAME"
+            test "$tag" = "v$version"
+            extra+=(--verify-tag)
+          elif [[ "$GITHUB_EVENT_NAME" == push && "$version" == 1.7.9 && "$PREVIOUS_HEAD" == 31e6ec41f660a6888e41dc5553f0f8979a4726d3 ]]; then
+            tag="v$version"
+          else
+            tag="v$version-rc.$GITHUB_RUN_NUMBER"
+            extra+=(--prerelease)
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite immutable assets."
+            exit 0
+          fi
+          cat > notes.md <<'NOTES'
+          Compare USB completion records, status codes, times, longest capture gap and clock regressions with JSON. Legacy reports remain supported.
+          Windows x64 and x86 distributions. Each ZIP contains USB Monitor and USB Emulator.
+          The emulator is a local synthetic/recorded protocol test tool, not a physical USB device or hardware authorization emulator.
+          OBS Virtual Camera is available only in the x64 build.
+          Automated Windows builds and packaged smoke tests passed; the actual lighting hardware still requires manual validation.
+          NOTES
+          gh release create "$tag" release-assets/* --target "$GITHUB_SHA" --title "USB Monitor and Emulator $tag" --notes-file notes.md "${extra[@]}"

@@ -273,13 +273,16 @@ def inspect_session(path, limit=500):
     return summary, "\n".join(preview), sizes
 
 
-def expect_command(client, expected, stop):
+def expect_command(client, expected, stop, timeout=30):
     received = bytearray()
+    deadline = time.monotonic() + timeout
     client.settimeout(.25)
     try:
         while len(received) < len(expected):
             if stop.is_set():
                 return False
+            if time.monotonic() >= deadline:
+                raise TimeoutError("Przekroczono czas oczekiwania na polecenie TX.")
             try:
                 part = client.recv(len(expected) - len(received))
             except socket.timeout:
@@ -336,7 +339,7 @@ class VirtualClient:
         self.io.close()
 
 
-def replay(path, stop, report, tcp=False, interactive=False, speed=1, com=None):
+def replay(path, stop, report, tcp=False, interactive=False, speed=1, com=None, connect_timeout=60):
     if speed not in (.25, .5, 1, 2, 4):
         raise ValueError("Niepoprawne tempo")
     if interactive:
@@ -349,6 +352,10 @@ def replay(path, stop, report, tcp=False, interactive=False, speed=1, com=None):
             interactive = bool(sizes["tx"])
         if interactive and not sizes["tx"]:
             raise ValueError("Brak poleceń TX. Wybierz zwykłą emulację RX.")
+    if stop.is_set():
+        return
+    if connect_timeout <= 0:
+        raise ValueError("Niepoprawny timeout połączenia")
     with socket.socket() as server:
         client = None
         if com:
@@ -359,14 +366,21 @@ def replay(path, stop, report, tcp=False, interactive=False, speed=1, com=None):
             server.listen(1)
             server.settimeout(.3)
             report(f"Połącz klienta TCP z 127.0.0.1:{server.getsockname()[1]}")
+            deadline = time.monotonic() + connect_timeout
             while not stop.is_set():
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("Klient TCP nie połączył się w wymaganym czasie.")
                 try:
                     client, _ = server.accept()
                     client.settimeout(3)
                     break
                 except socket.timeout:
                     continue
+            if client is None:
+                return
         try:
+            if tcp:
+                report("Klient TCP połączony • inicjalizacja odtwarzania")
             start = time.monotonic()
             anchor = 0
             for item in rows(path):

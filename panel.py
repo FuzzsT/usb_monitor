@@ -170,7 +170,12 @@ class Panel:
         from pathlib import Path
         name = filedialog.askopenfilename(initialdir=self.folder,filetypes=[("USBPcap","*.pcap *.cap")])
         if name:
-            self.app.worker(lambda:network.analyze_usb(Path(name)),self.notify,self.notify)
+            path = Path(name)
+            def complete(result):
+                stats, comparison = result
+                self.notify(f"{path.name} • RX {stats['rx']} B • TX {stats['tx']} B • {comparison[:180]}")
+                show_usb_stats(self.page, path.name, stats, comparison)
+            self.app.worker(lambda: network.audit_usb(path), complete, self.notify)
 
     def find_usb(self, target=None):
         if self.usb_pending:
@@ -250,3 +255,109 @@ class Panel:
                 self.notify("Przywrócono i sprawdzono układ ekranów")
         except Exception as exc:
             self.notify(str(exc))
+
+
+def show_usb_stats(parent, filename, stats, comparison):
+    window = tk.Toplevel(parent)
+    window.title("USBPcap • " + filename)
+    window.columnconfigure(0, weight=1)
+    window.rowconfigure(1, weight=1)
+    if len(comparison) <= 150:
+        ttk.Label(window, text=comparison, wraplength=600).grid(row=0, column=0, sticky="w", padx=12, pady=10)
+    else:
+        from tkinter.scrolledtext import ScrolledText
+        details = ScrolledText(window, width=64, height=6, wrap="word")
+        details.grid(row=0, column=0, sticky="ew", padx=12, pady=10)
+        details.insert("1.0", comparison.replace(" • ", "\n"))
+        details.configure(state="disabled")
+    columns = ("ep", "packets", "rx", "tx", "truncated", "errors")
+    table = ttk.Treeview(window, columns=columns, show="headings",
+                         height=min(16, 1 + len(stats["endpoints"])))
+    for key, title in zip(columns, ("Endpoint", "Rekordy", "RX (B)", "TX (B)", "Skrócone", "Błędy USB")):
+        table.heading(key, text=title)
+        table.column(key, width=108, anchor="e", minwidth=70)
+    scroll = ttk.Scrollbar(window, command=table.yview)
+    table.configure(yscrollcommand=scroll.set)
+    table.grid(row=1, column=0, sticky="nsew", padx=(12, 0))
+    scroll.grid(row=1, column=1, sticky="ns", padx=(0, 12))
+    def add(key, title, row):
+        table.insert("", "end", iid=key, values=[title] + [row[k] for k in columns[1:]])
+    actions = ttk.Frame(window, name="actions")
+    actions.grid(row=2, column=0, sticky="ew", padx=12, pady=10)
+    groups = stats.get("by_device", {})
+    ttk.Label(actions, text="Magistrala:adres  ").pack(side="left")
+    picker = ttk.Combobox(actions, name="device", state="readonly", width=15,
+                          values=["Wszystkie", *groups])
+    picker.pack(side="left")
+    picker.current(0)
+
+    events = stats.get("failed_completions", [])
+    if events:
+        event_table = ttk.Treeview(window, name="events", show="headings", height=min(6, len(events)),
+                                   columns=("record", "time", "device", "ep", "status"))
+        for key, title in zip(event_table["columns"], ("Rekord", "Od startu (s)", "Bus:adres", "Endpoint", "Status USBD")):
+            event_table.heading(key, text=title)
+            event_table.column(key, width=122, minwidth=70, anchor="e")
+        event_scroll = ttk.Scrollbar(window, command=event_table.yview)
+        event_table.configure(yscrollcommand=event_scroll.set)
+        event_table.grid(row=5, column=0, sticky="ew", padx=(12, 0), pady=(0, 8))
+        event_scroll.grid(row=5, column=1, sticky="ns", padx=(0, 12), pady=(0, 8))
+        event_label = ttk.Label(window)
+        event_label.grid(row=4, column=0, sticky="w", padx=12, pady=(0, 4))
+    gap = stats.get("longest_gap")
+    if gap:
+        text = (f"Najdłuższa przerwa w całym zapisie: {gap['gap_us']/1e6:.6f} s"
+                f" (rekordy {gap['start_record']}–{gap['end_record']}).")
+        ttk.Label(window, text=text).grid(row=6, column=0, sticky="w", padx=12, pady=(0, 8))
+    if stats.get("timestamp_regressions"):
+        ttk.Label(window, text="Uwaga: czas w nagraniu cofa się. Odstępy mogą być niemiarodajne.").grid(
+            row=7, column=0, sticky="w", padx=12, pady=(0, 8))
+
+    def display(event=None):
+        items = table.get_children()
+        if items:
+            table.delete(*items)
+        rows = groups.get(picker.get(), stats["endpoints"])
+        total = stats if picker.current() == 0 else {
+            k: sum(row[k] for row in rows.values()) for k in columns[1:]}
+        if events:
+            for item in event_table.get_children():
+                event_table.delete(item)
+            for entry in events:
+                if picker.current() and entry["device"] != picker.get():
+                    continue
+                event_table.insert("", "end", values=(entry["record"], f"{entry['elapsed_us']/1e6:.6f}",
+                    entry["device"], entry["endpoint"], entry["status"]))
+            count = len(event_table.get_children())
+            event_label.configure(text=f"Błędy i anulowania: {count} z {total['errors']} (limit 256 dla całego pliku)")
+        add("total", "Łącznie", total)
+        for ep, row in rows.items():
+            add(ep, ep, row)
+
+    picker.bind("<<ComboboxSelected>>", display)
+    display()
+    ttk.Label(window, text="Filtr zmienia tabele. Porównanie i eksport obejmują całe nagranie.").grid(
+        row=3, column=0, sticky="w", padx=12, pady=(0, 8))
+
+    def export(ext):
+        from pathlib import Path
+        target = filedialog.asksaveasfilename(parent=window, defaultextension=ext,
+            initialfile=Path(filename).stem + "-audit" + ext,
+            filetypes=[(ext[1:].upper(), "*" + ext)], confirmoverwrite=False)
+        if not target:
+            return
+        try:
+            network.export_usb(Path(target), stats, comparison)
+        except FileExistsError:
+            messagebox.showwarning("Eksport", "Plik istnieje. Wybierz inną nazwę.", parent=window)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Eksport", str(exc), parent=window)
+        else:
+            messagebox.showinfo("Eksport", f"Zapisano {target}", parent=window)
+
+    ttk.Button(actions, text="Zamknij", command=window.destroy).pack(side="right")
+    for ext in (".csv", ".json"):
+        ttk.Button(actions, text="Eksport " + ext[1:].upper(),
+                   command=lambda suffix=ext: export(suffix)).pack(side="right", padx=4)
+    window.bind("<Escape>", lambda event: window.destroy())
+    return table

@@ -1,5 +1,6 @@
 import json
 import autocom
+from artnet_ui import ArtNet
 import diagnostics
 import identity
 import network
@@ -36,7 +37,7 @@ def local_date(value):
 class App:
     def __init__(self, root):
         self.root = root
-        root.title("USB Monitor 1.6   /   Windows")
+        root.title("USB Monitor 1.7.9   /   Windows")
         root.geometry("1160x780")
         root.minsize(920, 660)
         SESSIONS.mkdir(parents=True, exist_ok=True)
@@ -137,6 +138,7 @@ class App:
         self.panel = Panel(self, book, DATA)
         self.profiles = Profiles(self,book,DATA)
         self.drives = Drives(self,book,DATA)
+        self.artnet = ArtNet(self,book)
         self.log = tk.Text(root, height=6, bg="#10243a", fg="#dbebfa", state="disabled", font=("Consolas", 10))
         self.log.pack(fill="x", padx=10, pady=(0,10))
         self.refresh()
@@ -535,6 +537,8 @@ class App:
             port.close()
 
     def stop(self):
+        if getattr(self, "artnet", None):
+            self.artnet.stop()
         self.panel.stop()
         self.cancel_retry()
         if self.probing:
@@ -605,7 +609,7 @@ class App:
                 self.messages.put((self.note, msg))
             def done(error):
                 self.play = None
-                self.state.set("Błąd odtwarzania" if error else "Zakończono odtwarzanie")
+                self.state.set("Błąd odtwarzania" if error else ("Przerwano odtwarzanie" if stop.is_set() else "Zakończono odtwarzanie"))
                 if error:
                     self.note(error)
             self.worker(lambda: replay(path, stop, report, tcp, interactive, speed, com), done, done)
@@ -636,6 +640,16 @@ class App:
 
 if __name__ == "__main__":
     import sys
+    if sys.argv[1:] == ["--test-artnet"]:
+        try:
+            from artnet import selftest
+            selftest()
+        except Exception:
+            import traceback
+            DATA.mkdir(parents=True, exist_ok=True)
+            (DATA / "artnet-test-error.txt").write_text(traceback.format_exc(), encoding="utf8")
+            sys.exit(1)
+        sys.exit(0)
     if sys.argv[1:] == ["--test-inventory"]:
         try:
             import drives
