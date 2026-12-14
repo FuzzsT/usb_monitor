@@ -291,6 +291,28 @@ def show_usb_stats(parent, filename, stats, comparison):
     picker.pack(side="left")
     picker.current(0)
 
+    events = stats.get("failed_completions", [])
+    if events:
+        event_table = ttk.Treeview(window, name="events", show="headings", height=min(6, len(events)),
+                                   columns=("record", "time", "device", "ep", "status"))
+        for key, title in zip(event_table["columns"], ("Rekord", "Od startu (s)", "Bus:adres", "Endpoint", "Status USBD")):
+            event_table.heading(key, text=title)
+            event_table.column(key, width=122, minwidth=70, anchor="e")
+        event_scroll = ttk.Scrollbar(window, command=event_table.yview)
+        event_table.configure(yscrollcommand=event_scroll.set)
+        event_table.grid(row=5, column=0, sticky="ew", padx=(12, 0), pady=(0, 8))
+        event_scroll.grid(row=5, column=1, sticky="ns", padx=(0, 12), pady=(0, 8))
+        event_label = ttk.Label(window)
+        event_label.grid(row=4, column=0, sticky="w", padx=12, pady=(0, 4))
+    gap = stats.get("longest_gap")
+    if gap:
+        text = (f"Najdłuższa przerwa w całym zapisie: {gap['gap_us']/1e6:.6f} s"
+                f" (rekordy {gap['start_record']}–{gap['end_record']}).")
+        ttk.Label(window, text=text).grid(row=6, column=0, sticky="w", padx=12, pady=(0, 8))
+    if stats.get("timestamp_regressions"):
+        ttk.Label(window, text="Uwaga: czas w nagraniu cofa się. Odstępy mogą być niemiarodajne.").grid(
+            row=7, column=0, sticky="w", padx=12, pady=(0, 8))
+
     def display(event=None):
         items = table.get_children()
         if items:
@@ -298,13 +320,23 @@ def show_usb_stats(parent, filename, stats, comparison):
         rows = groups.get(picker.get(), stats["endpoints"])
         total = stats if picker.current() == 0 else {
             k: sum(row[k] for row in rows.values()) for k in columns[1:]}
+        if events:
+            for item in event_table.get_children():
+                event_table.delete(item)
+            for entry in events:
+                if picker.current() and entry["device"] != picker.get():
+                    continue
+                event_table.insert("", "end", values=(entry["record"], f"{entry['elapsed_us']/1e6:.6f}",
+                    entry["device"], entry["endpoint"], entry["status"]))
+            count = len(event_table.get_children())
+            event_label.configure(text=f"Błędy i anulowania: {count} z {total['errors']} (limit 256 dla całego pliku)")
         add("total", "Łącznie", total)
         for ep, row in rows.items():
             add(ep, ep, row)
 
     picker.bind("<<ComboboxSelected>>", display)
     display()
-    ttk.Label(window, text="Filtr zmienia tabelę. Porównanie i eksport obejmują całe nagranie.").grid(
+    ttk.Label(window, text="Filtr zmienia tabele. Porównanie i eksport obejmują całe nagranie.").grid(
         row=3, column=0, sticky="w", padx=12, pady=(0, 8))
 
     def export(ext):

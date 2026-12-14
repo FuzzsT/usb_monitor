@@ -39,10 +39,32 @@ class PcapValidationTests(unittest.TestCase):
             self.assertEqual((stats["rx"], stats["tx"]), (3, 4))
             self.assertEqual(stats["errors"], 1)
             self.assertEqual(stats["failed_completions"], [
-                dict(record=3, device="0:0", endpoint="0x81", status="0xC0000001")])
+                dict(record=3, elapsed_us=0, device="0:0", endpoint="0x81", status="0xC0000001")])
             self.assertEqual(stats["endpoints"]["0x81"]["packets"], 2)
             self.assertEqual(network.usb_summary(path, endpoint=1)["rx"], 0)
             self.assertIn("skrócone 1", network.analyze_usb(path))
+
+    def test_capture_timing_and_event_limit(self):
+        def packet(t, ep):
+            data = bytearray(27)
+            struct.pack_into("<H", data, 0, 27)
+            struct.pack_into("<I", data, 10, 0xc0000011)
+            data[16], data[21] = 1, ep
+            return struct.pack("<IIII", *divmod(t, 1000000), 27, 27) + data
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "clock.pcap"
+            path.write_bytes(network.pcap_header(249) + packet(999999, 2) + packet(1000001, 129)
+                             + packet(1000000, 2) + packet(58992608, 129) * 260)
+            stats = network.usb_summary(path)
+            self.assertEqual(stats["timestamp_regressions"], 1)
+            self.assertEqual(stats["longest_gap"], dict(start_record=3, end_record=4, gap_us=57992608))
+            self.assertEqual(stats["errors"], 263)
+            self.assertEqual(len(stats["failed_completions"]), 256)
+            filtered = network.usb_summary(path, endpoint=129)
+            self.assertEqual(filtered["failed_completions"][0]["elapsed_us"], 2)
+            self.assertEqual(filtered["longest_gap"]["start_record"], 2)
+            self.assertIsNone(network.usb_summary(path, endpoint=3)["longest_gap"])
 
     def test_incomplete_stream_and_snaplen(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -87,11 +109,17 @@ class PcapValidationTests(unittest.TestCase):
         self.assertEqual(int(table.set("0x81", "rx")), 3)
         self.assertEqual(int(table.set("total", "packets")), 1)
         multi = dict(row, endpoints={"0x81":row}, by_device={"1:7":{"0x81":row}, "2:7":{"0x81":dict(row, rx=8)}})
+        multi.update(errors=1, failed_completions=[
+            dict(record=4, elapsed_us=1000002, device="1:7", endpoint="0x81", status="0xC0010000")],
+            longest_gap=dict(start_record=3, end_record=4, gap_us=999999))
         filtered = show_usb_stats(root, "multi.pcap", multi, "OK")
         picker = filtered.master.nametowidget("actions.device")
+        events = filtered.master.nametowidget("events")
+        self.assertEqual(events.set(events.get_children()[0], "time"), "1.000002")
         picker.current(2)
         picker.event_generate("<<ComboboxSelected>>")
         root.update()
+        self.assertFalse(events.get_children())
         self.assertEqual(int(filtered.set("total", "rx")), 8)
         long_table = show_usb_stats(root, "sample.pcap", dict(row, endpoints={}), "0x81 rx 1 / 3 • " * 25)
         self.assertEqual(long_table.get_children(), ("total",))

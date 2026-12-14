@@ -143,7 +143,7 @@ jobs:
             tag="$GITHUB_REF_NAME"
             test "$tag" = "v$version"
             extra+=(--verify-tag)
-          elif [[ "$GITHUB_EVENT_NAME" == push && "$version" == 1.7.7 && "$PREVIOUS_HEAD" == cf713e0c9e437b428fb55bc2d2afc14862240101 ]]; then
+          elif [[ "$GITHUB_EVENT_NAME" == push && "$version" == 1.7.8 && "$PREVIOUS_HEAD" == f011b30467b190826e3077b67d7711cc75425ee7 ]]; then
             tag="v$version"
           else
             tag="v$version-rc.$GITHUB_RUN_NUMBER"
@@ -154,7 +154,7 @@ jobs:
             exit 0
           fi
           cat > notes.md <<'NOTES'
-          Refresh filtered ArtDMX snapshots in place. USB JSON includes up to 256 failed completion records.
+          USBPcap shows timed completion errors and cancellations, the longest capture gap and clock warnings. JSON includes microsecond timing.
           Windows x64 and x86 distributions. Each ZIP contains USB Monitor and USB Emulator.
           The emulator is a local synthetic/recorded protocol test tool, not a physical USB device or hardware authorization emulator.
           OBS Virtual Camera is available only in the x64 build.

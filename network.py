@@ -108,12 +108,13 @@ def _records(path, links):
             data = file.read(size)
             if len(data) != size:
                 raise ValueError("Ucięty rekord PCAP")
-            yield data, size < original
+            sec, usec = struct.unpack_from("<II", block)
+            yield data, size < original, sec * 1_000_000 + usec
 
 
 def verify(path):
     count = truncated = 0
-    for _, short in _records(path, (1, 249)):
+    for _, short, _ in _records(path, (1, 249)):
         count += 1
         truncated += short
     return count, truncated
@@ -246,12 +247,25 @@ def usb_summary(path, endpoint=None):
     endpoints = {}
     pairs = {}
     totals["failed_completions"] = []
-    for index, (data, short) in enumerate(_records(path, (249,)), 1):
+    first = previous = None
+    totals["longest_gap"] = None
+    totals["timestamp_regressions"] = 0
+    for index, (data, short, timestamp) in enumerate(_records(path, (249,)), 1):
+        if first is None:
+            first = timestamp
         rx, tx = usb_counts(data)
         ep = data[21]
         if endpoint is not None and ep != endpoint:
             continue
         device = struct.unpack_from("<HH", data, 17)
+        if previous is not None:
+            prior_time, prior_record = previous
+            gap = timestamp - prior_time
+            if gap < 0:
+                totals["timestamp_regressions"] += 1
+            elif gap and (not totals["longest_gap"] or gap > totals["longest_gap"]["gap_us"]):
+                totals["longest_gap"] = dict(start_record=prior_record, end_record=index, gap_us=gap)
+        previous = timestamp, index
         pair = (device, ep)
         if pair not in pairs:
             if len(pairs) >= 4096:
@@ -261,7 +275,7 @@ def usb_summary(path, endpoint=None):
         failed = bool(data[16] & 1 and status & 0x80000000)
         if failed and len(totals["failed_completions"]) < 256:
             totals["failed_completions"].append(dict(
-                record=index, device=f"{device[0]}:{device[1]}",
+                record=index, elapsed_us=timestamp - first, device=f"{device[0]}:{device[1]}",
                 endpoint=f"0x{ep:02X}", status=f"0x{status:08X}"))
         if ep not in endpoints:
             endpoints[ep] = _counters()

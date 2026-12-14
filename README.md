@@ -1,4 +1,4 @@
-# USB Monitor + Emulator 1.7.7
+# USB Monitor + Emulator 1.7.8
 
 Polski monitor USB dla Windows 10/11 x64 oraz x86. Dane pozostają na komputerze.
 
@@ -194,3 +194,9 @@ Przycisk „Strumienie DMX” otwiera stan z chwili pomiaru lub z zakończenia o
 ## 1.7.7 — odświeżanie i diagnostyka USB
 
 „Odśwież” zachowuje filtr w oknie strumieni. Po zatrzymaniu odbioru okno pokazuje ostatni pomiar. Eksport CSV zapisuje widok z chwili kliknięcia. Raport JSON USB zawiera w failed_completions do 256 pierwszych nieudanych zakończeń wraz z numerem rekordu (od 1), magistralą i adresem, endpointem i kodem USBD. Licznik errors obejmuje wszystkie takie zdarzenia, w tym anulowania.
+
+## 1.7.8 — czas zdarzeń USB
+
+Tabela błędów i anulowań pokazuje numer rekordu, czas w sekundach od pierwszego rekordu PCAP, adres, endpoint i kod USBD. Filtr urządzenia działa na pierwszych 256 zdarzeniach z całego nagrania. Liczniki uwzględniają wszystkie zdarzenia. W JSON czas to `elapsed_us` w mikrosekundach.
+
+Najdłuższa przerwa w oknie dotyczy całego nagrania, również po zmianie filtra urządzenia. `longest_gap` podaje numery sąsiednich rekordów i dodatni odstęp w mikrosekundach (`gap_us`) lub ma wartość null przy braku dodatnich odstępów. Przy równych odstępach wybierany jest pierwszy. `timestamp_regressions` zlicza cofnięcia czasu. Przerwa w zapisie sama w sobie nie potwierdza odłączenia urządzenia. Porównanie z wcześniejszym JSON nadal dotyczy liczników i adresów. CSV zawiera podsumowanie.
