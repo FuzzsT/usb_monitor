@@ -71,22 +71,36 @@ class Streams:
 
     def observe(self, peer, universe, channels, now):
         key = (peer[0], universe)
-        self.seen[key] = now
+        previous = self.seen.get(key)
+        self.seen[key] = (now, channels, previous[2] + 1 if previous else 1)
         self.seen.move_to_end(key)
         if len(self.seen) > self.limit:
             self.seen.popitem(last=False)
             self.evicted += 1
         self.peer, self.universe, self.channels, self.last = peer, universe, channels, now
 
+    def details(self, now, timeout):
+        return [(ip, universe, "STALE" if now - stamp > timeout else "ACTIVE",
+                 count, size, round((now - stamp) * 1000))
+                for (ip, universe), (stamp, size, count) in self.seen.items()]
+
     def snapshot(self, now, timeout):
-        silent = [key for key, stamp in self.seen.items() if now - stamp > timeout]
+        silent = [key for key, (stamp, _, _) in self.seen.items() if now - stamp > timeout]
         return dict(active=len(self.seen) - len(silent), stale=len(silent),
                     silent=silent[:5], evicted=self.evicted, dmx_peer=self.peer,
                     universe=self.universe, channels=self.channels,
                     age=None if self.last is None else round(now - self.last, 1))
 
 
-def receive(host, stop, report, port=PORT, stale_after=3.0):
+def export_streams(path, rows):
+    import csv
+    with path.open("x", encoding="utf-8-sig", newline="") as stream:
+        writer = csv.writer(stream, delimiter=";")
+        writer.writerow(["source_ipv4", "universe", "status", "frames", "channels", "age_ms"])
+        writer.writerows(rows)
+
+
+def receive(host, stop, report, port=PORT, stale_after=3.0, details_request=None):
     """Passive UDP monitor. Does not reply to ArtPoll or forward DMX."""
     counts = dict(poll=0, reply=0, dmx=0, invalid=0, other=0)
     last_peer = None
@@ -94,8 +108,14 @@ def receive(host, stop, report, port=PORT, stale_after=3.0):
     next_report = 0
     with open_receiver(host, port) as sock:
         endpoint = sock.getsockname()
-        def snapshot(now):
+        def snapshot(now, final=False):
             summary = streams.snapshot(now, stale_after)
+            requested = details_request is not None and details_request.is_set()
+            if requested or final:
+                if requested:
+                    details_request.clear()
+                summary["rows"] = streams.details(now, stale_after)
+                summary["requested"] = requested
             if summary["active"]:
                 status = "PARTIAL" if summary["stale"] else "STREAMING"
             elif summary["stale"]:
@@ -123,7 +143,7 @@ def receive(host, stop, report, port=PORT, stale_after=3.0):
             if now >= next_report:
                 snapshot(now)
                 next_report = now + .25
-        snapshot(time.monotonic())
+        snapshot(time.monotonic(), final=True)
 
 
 def probe_node(host, target, timeout=3.0, *, port=PORT, source_port=PORT):

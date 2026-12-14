@@ -147,3 +147,44 @@ class StreamTests(unittest.TestCase):
         self.assertIn("PARTIAL", [s["status"] for s in samples])
         self.assertEqual(samples[-1]["status"], "STREAMING")
         self.assertEqual(samples[-1]["active"], 2)
+        self.assertEqual(len(samples[-1]["rows"]), 2)
+
+
+    def test_details_preserve_counts_and_snapshot(self):
+        streams = artnet.Streams(limit=2)
+        peer = ("127.0.0.1", 6454)
+        streams.observe(peer, 1, 16, 0)
+        streams.observe(peer, 1, 32, 1)
+        streams.observe(peer, 2, 64, 4)
+        rows = streams.details(4.01, 3)
+        self.assertEqual(rows[0], ("127.0.0.1", 1, "STALE", 2, 32, 3010))
+        self.assertEqual(rows[1][2], "ACTIVE")
+        streams.observe(peer, 3, 32, 5)
+        self.assertEqual([r[1] for r in streams.details(5, 3)], [2, 3])
+        self.assertEqual(rows[0][1], 1)
+
+    def test_stream_csv_and_no_overwrite(self):
+        from pathlib import Path
+        import csv
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "report.csv"
+            rows = [("127.0.0.1", 17, "STALE", 23, 512, 3100)]
+            artnet.export_streams(target, rows)
+            with self.assertRaises(FileExistsError):
+                artnet.export_streams(target, [])
+            with target.open(encoding="utf-8-sig", newline="") as stream:
+                self.assertEqual(list(csv.reader(stream, delimiter=";"))[1], list(map(str, rows[0])))
+
+    def test_stream_table_filter(self):
+        import tkinter as tk
+        import artnet_ui
+        root = tk.Tk()
+        self.addCleanup(root.destroy)
+        root.withdraw()
+        rows = [("127.0.0.1", u, "STALE", 1, 2, 4000) for u in range(7)]
+        rows.append(("127.0.0.2", 7, "ACTIVE", 4, 8, 10))
+        table = artnet_ui.stream_window(root, rows, 0)
+        self.assertEqual(len(table.get_children()), 8)
+        table.master.nametowidget("bar.only_stale").invoke()
+        self.assertEqual(len(table.get_children()), 7)

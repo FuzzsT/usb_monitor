@@ -1,7 +1,7 @@
 """Tk front end for passive Art-Net monitoring and the isolated self-test."""
 import threading
 import tkinter as tk
-from tkinter import ttk, filedialog
+from tkinter import ttk, filedialog, messagebox
 import artnet
 import connection_audit
 
@@ -38,6 +38,10 @@ class ArtNet:
         audit_bar.pack(fill="x", pady=(0, 8))
         ttk.Button(audit_bar, text="Analizuj ZIP diagnostyczny", command=self.import_archive).pack(side="left", padx=3)
         ttk.Button(audit_bar, text="Porównaj raporty gniazd JSON", command=self.import_endpoints).pack(side="left", padx=3)
+        self.details_request = threading.Event()
+        self.last_details = None
+        self.details_button = ttk.Button(audit_bar, text="Strumienie DMX", command=self.details)
+        self.details_button.pack(side="left", padx=3)
         self.state = tk.StringVar(value="STOPPED • port UDP 6454")
         self.stats = tk.StringVar(value="Brak pomiaru")
         self.result = tk.StringVar(value="Test lokalny nie został uruchomiony.")
@@ -92,10 +96,21 @@ class ArtNet:
             self.app.note(error)
         self.app.worker(fn, done, failed)
 
+    def details(self):
+        if self.signal is not None and not self.signal.is_set():
+            self.details_button.configure(state="disabled")
+            self.details_request.set()
+        elif self.last_details is not None:
+            stream_window(self.app.root, *self.last_details)
+        else:
+            self.result.set("Rozpocznij odbiór Art-Net, aby zobaczyć strumienie.")
+
     def start(self):
         if self.signal is not None or self.probing:
             return
         host = self.host.get().strip()
+        self.last_details = None
+        self.details_request.clear()
         signal = self.signal = threading.Event()
         self.start_button.configure(state="disabled")
         self.probe_button.configure(state="disabled")
@@ -106,15 +121,21 @@ class ArtNet:
             self.app.messages.put((self.update, data))
         def done(error):
             self.signal = None
+            self.details_button.configure(state="normal")
             self.start_button.configure(state="normal")
             self.probe_button.configure(state="normal")
             self.host.configure(state="normal")
             self.state.set("ERROR • " + error if error else "STOPPED • port zwolniony")
             if error:
                 self.app.note("Art-Net: " + error)
-        self.app.worker(lambda:artnet.receive(host, signal, report), done, done)
+        self.app.worker(lambda:artnet.receive(host, signal, report, details_request=self.details_request), done, done)
 
     def update(self, data):
+        if "rows" in data:
+            self.last_details = (data["rows"], data["evicted"])
+            if data["requested"]:
+                self.details_button.configure(state="normal")
+                stream_window(self.app.root, *self.last_details)
         if self.signal is None or self.signal.is_set():
             return
         host, port = data["endpoint"]
@@ -167,3 +188,52 @@ class ArtNet:
             self.result.set(result)
             self.app.note(result)
         self.app.worker(artnet.selftest, finish, lambda error:finish("FAIL • " + error))
+
+
+def stream_window(parent, rows, evicted):
+    from pathlib import Path
+    win = tk.Toplevel(parent)
+    win.title("ArtDMX • stan w chwili pomiaru")
+    bar = ttk.Frame(win, name="bar", padding=8)
+    bar.pack(fill="x")
+    stale = tk.BooleanVar(win, False)
+    count = tk.StringVar(win)
+    columns = ("ip", "universe", "state", "frames", "size", "age")
+    table = ttk.Treeview(win, columns=columns, show="headings", height=16)
+    for key, title in zip(columns, ("Źródło IPv4", "Universe", "Stan", "Ramki", "Kanały", "Wiek (ms)")):
+        table.heading(key, text=title)
+        table.column(key, width=145 if key == "ip" else 100, anchor="center")
+    scroll = ttk.Scrollbar(win, command=table.yview)
+    table.configure(yscrollcommand=scroll.set)
+    scroll.pack(side="right", fill="y")
+    table.pack(fill="both", expand=True)
+
+    def visible():
+        return [r for r in rows if r[2] == "STALE"] if stale.get() else rows
+
+    def draw():
+        children = table.get_children()
+        if children:
+            table.delete(*children)
+        selected = visible()
+        for row in selected:
+            table.insert("", "end", values=row)
+        count.set(f"Widoczne {len(selected)} / {len(rows)} • poza historią {evicted}")
+
+    def export():
+        target = filedialog.asksaveasfilename(parent=win, defaultextension=".csv",
+            filetypes=[("CSV", "*.csv")], initialfile="ArtDMX.csv", confirmoverwrite=False)
+        if target:
+            try:
+                artnet.export_streams(Path(target), visible())
+            except FileExistsError:
+                messagebox.showwarning("CSV", "Wybierz nową nazwę pliku.", parent=win)
+            except OSError as error:
+                messagebox.showerror("CSV", str(error), parent=win)
+
+    ttk.Checkbutton(bar, name="only_stale", text="Tylko wygasłe", variable=stale,
+                    command=draw).pack(side="left")
+    ttk.Label(bar, textvariable=count).pack(side="left", padx=10)
+    ttk.Button(bar, text="Eksport widocznych do CSV", command=export).pack(side="right")
+    draw()
+    return table

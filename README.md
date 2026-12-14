@@ -177,3 +177,5 @@ Eksport CSV zawiera sumy i liczniki endpointów (średnik, UTF-8 z BOM). Eksport
 W zakładce Art-Net wybierz „Inicjuj odbiór”. WAITING oznacza oczekiwanie, DISCOVERY oznacza ruch ArtPoll lub ArtPollReply przed pierwszą ramką DMX. STREAMING oznacza aktywność wszystkich śledzonych strumieni. PARTIAL oznacza, że część strumieni zamilkła na ponad 3 sekundy, a STALE oznacza zanik wszystkich. Zaprzestanie nadawania może być celowe. Ponowne uruchomienie odbioru zeruje historię.
 
 Strumień jest identyfikowany przez źródłowy IPv4 i Universe. Liczniki dotyczą ostatnich 4096 par. Widok wymienia do pięciu najdłużej nieaktywnych par. ArtPoll i ArtPollReply nie zmieniają wskazania ostatniego nadawcy DMX.
+
+Przycisk „Strumienie DMX” otwiera stan z chwili pomiaru lub z zakończenia odbioru. Otwórz ponownie, żeby pobrać świeże dane. Tabela zawiera IPv4, Universe, stan, liczbę ramek od dodania do historii, ostatnią liczbę kanałów i czas od ostatniej ramki w ms. Filtr „Tylko wygasłe” obejmuje także eksport CSV (UTF-8 BOM, średnik). Plik zawiera adresy IP, bez wartości kanałów. Eksport wymaga nowej nazwy pliku.
