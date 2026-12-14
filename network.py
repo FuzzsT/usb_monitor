@@ -337,6 +337,15 @@ def usbcap(item, path, stop, report):
             f" • skrócone {stats['truncated']} • błędy USB {stats['errors']}")
 
 
+def _check_counts(row, fields):
+    if not isinstance(row, dict) or any(type(row.get(k)) is not int or row[k] < 0 for k in fields):
+        raise ValueError("Niepoprawne liczniki")
+
+
+def _compare_rows(actual, saved, fields, prefix=""):
+    return [f"{prefix}{k} {actual[k]} / {saved[k]}" for k in fields if actual[k] != saved[k]]
+
+
 def audit_usb(path):
     """Read PCAP once and compare counters with an optional legacy or current sidecar."""
     stats = usb_summary(path)
@@ -352,15 +361,33 @@ def audit_usb(path):
         fields = ["packets", "rx", "tx", "truncated"]
         if "errors" in saved:
             fields.append("errors")
-        if any(type(saved.get(k)) is not int or saved[k] < 0 for k in fields):
-            raise ValueError
+        _check_counts(saved, fields)
+        differences = _compare_rows(stats, saved, fields)
+        scope = "Liczniki zbiorcze"
+        if "endpoints" in saved:
+            rows = saved["endpoints"]
+            if not isinstance(rows, dict) or len(rows) > 256:
+                raise ValueError
+            actual = stats["endpoints"]
+            metrics = ("packets", "rx", "tx", "truncated", "errors")
+            for ep, row in rows.items():
+                if len(ep) != 4 or ep != f"0x{int(ep, 16):02X}":
+                    raise ValueError
+                _check_counts(row, metrics)
+            for ep in sorted(actual.keys() | rows.keys()):
+                if ep not in rows:
+                    differences.append(f"{ep} tylko w PCAP")
+                elif ep not in actual:
+                    differences.append(f"{ep} tylko w JSON")
+                else:
+                    differences.extend(_compare_rows(actual[ep], rows[ep], metrics, ep + " "))
+            scope = f"Liczniki zbiorcze i endpointy ({len(actual)})"
     except FileNotFoundError:
         return stats, "Brak raportu JSON obok nagrania."
     except (ValueError, RecursionError):
         return stats, "Niepoprawny raport JSON lub brak wymaganych liczników."
     except OSError:
         return stats, "Nie udało się odczytać raportu JSON."
-    differences = [f"{k} {stats[k]} / {saved[k]}" for k in fields if stats[k] != saved[k]]
     if differences:
         return stats, "Różnice (PCAP / JSON) • " + " • ".join(differences)
-    return stats, f"Liczniki zbiorcze PCAP i JSON zgodne ({len(fields)})."
+    return stats, f"{scope} PCAP i JSON zgodne."

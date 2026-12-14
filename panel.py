@@ -173,7 +173,7 @@ class Panel:
             path = Path(name)
             def complete(result):
                 stats, comparison = result
-                self.notify(f"{path.name} • RX {stats['rx']} B • TX {stats['tx']} B • {comparison}")
+                self.notify(f"{path.name} • RX {stats['rx']} B • TX {stats['tx']} B • {comparison[:180]}")
                 show_usb_stats(self.page, path.name, stats, comparison)
             self.app.worker(lambda: network.audit_usb(path), complete, self.notify)
 
@@ -262,7 +262,14 @@ def show_usb_stats(parent, filename, stats, comparison):
     window.title("USBPcap • " + filename)
     window.columnconfigure(0, weight=1)
     window.rowconfigure(1, weight=1)
-    ttk.Label(window, text=comparison, wraplength=600).grid(row=0, column=0, sticky="w", padx=12, pady=10)
+    if len(comparison) <= 150:
+        ttk.Label(window, text=comparison, wraplength=600).grid(row=0, column=0, sticky="w", padx=12, pady=10)
+    else:
+        from tkinter.scrolledtext import ScrolledText
+        details = ScrolledText(window, width=64, height=6, wrap="word")
+        details.grid(row=0, column=0, sticky="ew", padx=12, pady=10)
+        details.insert("1.0", comparison.replace(" • ", "\n"))
+        details.configure(state="disabled")
     columns = ("ep", "packets", "rx", "tx", "truncated", "errors")
     table = ttk.Treeview(window, columns=columns, show="headings",
                          height=min(16, 1 + len(stats["endpoints"])))

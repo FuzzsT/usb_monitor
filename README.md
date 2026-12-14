@@ -164,4 +164,4 @@ Weryfikacja i analiza korzystają ze wspólnego czytnika PCAP. Raport JSON przy 
 
 ## 1.7.4 — porównanie nagrania z raportem
 
-W zakładce Sieć • PCAP • Ekrany kliknij „RX/TX pliku USB” i wybierz zakończone nagranie PCAP. Program odczyta plik JSON o takiej samej nazwie w tym samym folderze i pokaże różnice w kolejności PCAP / JSON. Sprawdza sumy RX, TX, liczbę rekordów i skróceń oraz liczbę błędów, jeśli raport ją zawiera. Porównanie dotyczy liczników zbiorczych. Tabela endpointów pochodzi z PCAP. Oryginały pozostają bez zmian.
+W zakładce Sieć • PCAP • Ekrany kliknij „RX/TX pliku USB” i wybierz zakończone nagranie PCAP. Program odczyta plik JSON o takiej samej nazwie w tym samym folderze i pokaże różnice w kolejności PCAP / JSON. Sprawdza sumy RX, TX, liczbę rekordów i skróceń oraz liczbę błędów, jeśli raport ją zawiera. Jeśli JSON zawiera sekcję endpoints, program sprawdza również pięć liczników każdego endpointu i wskazuje adresy obecne tylko w jednym pliku. Starsze raporty bez tej sekcji pozwalają sprawdzić tylko sumy. Tabela endpointów pochodzi z PCAP. Oryginały pozostają bez zmian.

@@ -84,3 +84,34 @@ class PcapValidationTests(unittest.TestCase):
         table = show_usb_stats(root, "sample.pcap", dict(row, endpoints={"0x81":row}), "OK")
         self.assertEqual(int(table.set("0x81", "rx")), 3)
         self.assertEqual(int(table.set("total", "packets")), 1)
+        long_table = show_usb_stats(root, "sample.pcap", dict(row, endpoints={}), "0x81 rx 1 / 3 • " * 25)
+        self.assertEqual(long_table.get_children(), ("total",))
+
+    def test_equal_totals_do_not_hide_endpoint_changes(self):
+        import json
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "two.pcap"
+            raw = network.pcap_header(249)
+            for ep, size in [(129, 1), (130, 3)]:
+                data = bytearray(27 + size)
+                struct.pack_into("<H", data, 0, 27)
+                struct.pack_into("<BBI", data, 21, ep, 3, size)
+                raw += struct.pack("<IIII", 1, 0, len(data), len(data)) + data
+            path.write_bytes(raw)
+            saved = network.usb_summary(path)
+            def compare():
+                path.with_suffix(".json").write_text(json.dumps(saved), encoding="utf8")
+                return network.audit_usb(path)[1]
+            self.assertIn("zgodne", compare())
+            rows = saved["endpoints"]
+            rows["0x81"], rows["0x82"] = rows["0x82"], rows["0x81"]
+            self.assertIn("0x81 rx 1 / 3", compare())
+            rows["0x83"] = rows.pop("0x82")
+            message = compare()
+            self.assertIn("0x82 tylko w PCAP", message)
+            self.assertIn("0x83 tylko w JSON", message)
+            rows["0x81"]["errors"] = False
+            self.assertIn("Niepoprawny", compare())
+            for invalid in (None, [], {"0xZZ": saved["endpoints"]["0x83"]}, {"0x01": {}}):
+                saved["endpoints"] = invalid
+                self.assertIn("Niepoprawny", compare())
