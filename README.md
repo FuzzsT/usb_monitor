@@ -1,12 +1,23 @@
-# USB Monitor 1.6
+# USB Monitor + Emulator 1.7.7
 
 Polski monitor USB dla Windows 10/11 x64 oraz x86. Dane pozostają na komputerze.
 
 ## Start
 
-Po udanej kompilacji pobierz USB_Monitor-Windows-x64 z sekcji Artifacts w zakładce Actions, rozpakuj i uruchom USB_Monitor.exe. Alternatywnie pobierz źródła, rozpakuj ZIP i uruchom START.bat. Wersja źródłowa wymaga Python 3.11+ z Tk i launcherem py. Dla źródeł użyj Python 3.12 x64, wykonaj `py -3 -m pip install -r requirements.txt` i `build-camera.bat` (Visual Studio z C++ i Windows SDK). Wymagany jest Windows PowerShell z modułem PnpDevice.
+Pobierz ZIP z [najnowszego stabilnego wydania](https://github.com/FuzzsT/usb_monitor/releases/latest) i rozpakuj go do osobnego folderu.
 
-## USB Monitor 1.6
+| Windows | Archiwum | Monitor | Emulator |
+| --- | --- | --- | --- |
+| 64-bit | `USB_Monitor-and-Emulator-x64.zip` | `USB_Monitor-x64.exe` | `USB_Emulator-x64.exe` |
+| 32-bit | `USB_Monitor-and-Emulator-x86.zip` | `USB_Monitor-x86.exe` | `USB_Emulator-x86.exe` |
+
+Uruchom wybrany program z rozpakowanego folderu. Do uruchomienia plików EXE nie musisz instalować Pythona.
+
+### Uruchomienie ze źródeł
+
+Alternatywnie pobierz źródła, rozpakuj ZIP i uruchom START.bat. Wersja źródłowa wymaga Python 3.11+ z Tk i launcherem py. Dla źródeł użyj Python 3.12 x64, wykonaj `py -3 -m pip install -r requirements.txt` i `build-camera.bat` (Visual Studio z C++ i Windows SDK). Wymagany jest Windows PowerShell z modułem PnpDevice.
+
+## Funkcje monitora USB
 
 ### Identyfikacja i opóźniony start
 
@@ -156,7 +167,7 @@ Test zbudowanego EXE: `USB_Monitor.exe --test-artnet` (kod 0 po powodzeniu; bł�
 - Emulator to samodzielny tester lokalny, oferujący odtwarzanie własnych nagrań RX/TX przez TCP lub istniejącą parę com0com oraz syntetyczny test PING/PONG i Art-Net loopback. Nie implementuje autoryzacji własnościowych urządzeń ani pełnego USB.
 - Pakiety przenośne zawierają oba EXE i instrukcję. Test w terminalu: `USB_Emulator-x64.exe --self-test` (analogicznie dla x86). Kod 0 oznacza poprawny test lokalny, nie podłączenie fizycznego sprzętu.
 - x86 ma wyłączone OBS Virtual Camera z powodu braku oficjalnego win32 wheel pyvirtualcam 0.14.0; lokalny podgląd, zapis i odtwarzanie AVI pozostają dostępne. Wymaga odpowiedniego Npcap/sterowników. Aparat fizyczny i instalacja na natywnym Windows 32-bit wymagają osobnego testu.
-- Workflow publikuje prerelease z gałęzi rozwojowej po sukcesie obu architektur; stabilne wydanie publikuje tag `v<wersja>`. Przed scaleniem lub produkcyjnym wdrożeniem sprawdź sprzęt fizyczny.
+- Workflow publikuje prerelease z gałęzi rozwojowej po sukcesie obu architektur; wydanie stabilne powstaje po przesłaniu tagu `v<wersja>` lub przy jednorazowej publikacji z określonego commitu RC po przejściu tych samych testów. Przed scaleniem lub produkcyjnym wdrożeniem sprawdź sprzęt fizyczny.
 
 ## 1.7.3 — diagnostyka USBPcap
 

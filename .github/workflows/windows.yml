@@ -129,6 +129,7 @@ jobs:
           done
       - name: Create GitHub release
         env:
+          PREVIOUS_HEAD: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
@@ -142,6 +143,8 @@ jobs:
             tag="$GITHUB_REF_NAME"
             test "$tag" = "v$version"
             extra+=(--verify-tag)
+          elif [[ "$GITHUB_EVENT_NAME" == push && "$version" == 1.7.7 && "$PREVIOUS_HEAD" == cf713e0c9e437b428fb55bc2d2afc14862240101 ]]; then
+            tag="v$version"
           else
             tag="v$version-rc.$GITHUB_RUN_NUMBER"
             extra+=(--prerelease)
