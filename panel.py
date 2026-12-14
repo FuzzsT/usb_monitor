@@ -282,14 +282,30 @@ def show_usb_stats(parent, filename, stats, comparison):
     scroll.grid(row=1, column=1, sticky="ns", padx=(0, 12))
     def add(key, title, row):
         table.insert("", "end", iid=key, values=[title] + [row[k] for k in columns[1:]])
-    add("total", "Łącznie", stats)
-    for ep, row in stats["endpoints"].items():
-        add(ep, ep, row)
-    actions = ttk.Frame(window)
+    actions = ttk.Frame(window, name="actions")
     actions.grid(row=2, column=0, sticky="ew", padx=12, pady=10)
-    devices = stats.get("devices", [])
-    label = ", ".join(devices[:3]) + (" …" if len(devices) > 3 else "")
-    ttk.Label(actions, text="Magistrala:adres  " + (label or "—")).pack(side="left")
+    groups = stats.get("by_device", {})
+    ttk.Label(actions, text="Magistrala:adres  ").pack(side="left")
+    picker = ttk.Combobox(actions, name="device", state="readonly", width=15,
+                          values=["Wszystkie", *groups])
+    picker.pack(side="left")
+    picker.current(0)
+
+    def display(event=None):
+        items = table.get_children()
+        if items:
+            table.delete(*items)
+        rows = groups.get(picker.get(), stats["endpoints"])
+        total = stats if picker.current() == 0 else {
+            k: sum(row[k] for row in rows.values()) for k in columns[1:]}
+        add("total", "Łącznie", total)
+        for ep, row in rows.items():
+            add(ep, ep, row)
+
+    picker.bind("<<ComboboxSelected>>", display)
+    display()
+    ttk.Label(window, text="Filtr zmienia tabelę. Porównanie i eksport obejmują całe nagranie.").grid(
+        row=3, column=0, sticky="w", padx=12, pady=(0, 8))
 
     def export(ext):
         from pathlib import Path

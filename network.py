@@ -244,27 +244,33 @@ def usb_summary(path, endpoint=None):
     """Count captured bytes and failed completion records by endpoint address."""
     totals = _counters()
     endpoints = {}
-    devices = set()
+    pairs = {}
     for data, short in _records(path, (249,)):
         rx, tx = usb_counts(data)
         ep = data[21]
         if endpoint is not None and ep != endpoint:
             continue
         device = struct.unpack_from("<HH", data, 17)
-        if len(devices) >= 4096 and device not in devices:
-            raise ValueError("Zbyt wiele adresów w nagraniu USB.")
-        devices.add(device)
+        pair = (device, ep)
+        if pair not in pairs:
+            if len(pairs) >= 4096:
+                raise ValueError("Przekroczono limit 4096 par urządzenie–endpoint.")
+            pairs[pair] = _counters()
         status = struct.unpack_from("<I", data, 10)[0]
         failed = bool(data[16] & 1 and status & 0x80000000)
         if ep not in endpoints:
             endpoints[ep] = _counters()
-        for row in (totals, endpoints[ep]):
+        for row in (totals, endpoints[ep], pairs[pair]):
             row["packets"] += 1
             row["rx"] += rx
             row["tx"] += tx
             row["truncated"] += short
             row["errors"] += failed
-    totals["devices"] = [f"{bus}:{address}" for bus, address in sorted(devices)]
+    grouped = {}
+    for ((bus, address), ep), row in sorted(pairs.items()):
+        grouped.setdefault(f"{bus}:{address}", {})[f"0x{ep:02X}"] = row
+    totals["by_device"] = grouped
+    totals["devices"] = list(grouped)
     totals["endpoints"] = {f"0x{k:02X}": v for k, v in sorted(endpoints.items())}
     return totals
 
@@ -352,14 +358,42 @@ def _compare_rows(actual, saved, fields, prefix=""):
     return [f"{prefix}{k} {actual[k]} / {saved[k]}" for k in fields if actual[k] != saved[k]]
 
 
+def _device_key(value):
+    if not isinstance(value, str):
+        raise ValueError
+    bus, address = map(int, value.split(":"))
+    if value != f"{bus}:{address}" or not (0 <= bus <= 65535 and 0 <= address <= 65535):
+        raise ValueError
+    return value
+
+
+def _endpoint_diff(actual, rows, prefix=""):
+    if not isinstance(rows, dict) or len(rows) > 256:
+        raise ValueError
+    metrics = ("packets", "rx", "tx", "truncated", "errors")
+    for ep, row in rows.items():
+        if len(ep) != 4 or ep != f"0x{int(ep, 16):02X}":
+            raise ValueError
+        _check_counts(row, metrics)
+    differences = []
+    for ep in sorted(actual.keys() | rows.keys()):
+        if ep not in rows:
+            differences.append(f"{prefix}{ep} tylko w PCAP")
+        elif ep not in actual:
+            differences.append(f"{prefix}{ep} tylko w JSON")
+        else:
+            differences.extend(_compare_rows(actual[ep], rows[ep], metrics, prefix + ep + " "))
+    return differences
+
+
 def _audit_usb(path):
     """Read PCAP once and compare counters with an optional legacy or current sidecar."""
     stats = usb_summary(path)
     report = path.with_suffix(".json")
     try:
         with report.open("rb") as stream:
-            raw = stream.read(1048577)
-        if len(raw) > 1048576:
+            raw = stream.read(2097153)
+        if len(raw) > 2097152:
             raise ValueError
         saved = json.loads(raw.decode("utf-8-sig"))
         if not isinstance(saved, dict):
@@ -378,24 +412,30 @@ def _audit_usb(path):
                 actual_address = ", ".join(observed[:8]) or "brak"
                 differences.append(f"adres USB (magistrala:adres) {actual_address} / {address}")
         scope = "Liczniki zbiorcze"
-        if "endpoints" in saved:
-            rows = saved["endpoints"]
-            if not isinstance(rows, dict) or len(rows) > 256:
+        if "devices" in saved:
+            devices = saved["devices"]
+            if not isinstance(devices, list) or len(devices) > 4096:
                 raise ValueError
-            actual = stats["endpoints"]
-            metrics = ("packets", "rx", "tx", "truncated", "errors")
-            for ep, row in rows.items():
-                if len(ep) != 4 or ep != f"0x{int(ep, 16):02X}":
+            keys = {_device_key(d) for d in devices}
+            if len(keys) != len(devices):
+                raise ValueError
+            observed = set(stats["devices"])
+            differences.extend(f"{d} tylko w JSON" for d in sorted(keys - observed))
+            differences.extend(f"{d} tylko w PCAP" for d in sorted(observed - keys))
+        if "endpoints" in saved:
+            differences.extend(_endpoint_diff(stats["endpoints"], saved["endpoints"]))
+            scope = "Liczniki zbiorcze i endpointy"
+        if "by_device" in saved:
+            groups = saved["by_device"]
+            if not isinstance(groups, dict) or len(groups) > 4096:
+                raise ValueError
+            current = stats["by_device"]
+            for d in sorted(current.keys() | groups.keys()):
+                _device_key(d)
+                if d in groups and not groups[d]:
                     raise ValueError
-                _check_counts(row, metrics)
-            for ep in sorted(actual.keys() | rows.keys()):
-                if ep not in rows:
-                    differences.append(f"{ep} tylko w PCAP")
-                elif ep not in actual:
-                    differences.append(f"{ep} tylko w JSON")
-                else:
-                    differences.extend(_compare_rows(actual[ep], rows[ep], metrics, ep + " "))
-            scope = f"Liczniki zbiorcze i endpointy ({len(actual)})"
+                differences.extend(_endpoint_diff(current.get(d, {}), groups.get(d, {}), d + " "))
+            scope += " według urządzeń"
     except FileNotFoundError:
         return stats, "Brak raportu JSON obok nagrania."
     except (ValueError, RecursionError):
@@ -421,15 +461,17 @@ def export_usb(path, stats, comparison):
     ext = path.suffix.lower()
     if ext == ".json":
         with path.open("x", encoding="utf8") as stream:
-            json.dump(dict(stats, comparison=comparison), stream, ensure_ascii=False, indent=2)
+            json.dump(dict(stats, comparison=comparison[:4096]), stream, ensure_ascii=False, separators=(",", ":"))
     elif ext == ".csv":
         import csv
         fields = ("packets", "rx", "tx", "truncated", "errors")
         with path.open("x", encoding="utf-8-sig", newline="") as stream:
             writer = csv.writer(stream, delimiter=";")
-            writer.writerow(["endpoint", *fields])
-            writer.writerow(["TOTAL", *(stats[k] for k in fields)])
-            for ep, row in stats["endpoints"].items():
-                writer.writerow([ep, *(row[k] for k in fields)])
+            writer.writerow(["endpoint", *fields, "bus", "address"])
+            writer.writerow(["TOTAL", *(stats[k] for k in fields), "", ""])
+            for device, rows in stats.get("by_device", {":": stats["endpoints"]}).items():
+                bus, address = device.split(":")
+                for ep, row in rows.items():
+                    writer.writerow([ep, *(row[k] for k in fields), bus, address])
     else:
         raise ValueError("Wybierz rozszerzenie .json lub .csv.")

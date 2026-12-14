@@ -84,6 +84,13 @@ class PcapValidationTests(unittest.TestCase):
         table = show_usb_stats(root, "sample.pcap", dict(row, endpoints={"0x81":row}), "OK")
         self.assertEqual(int(table.set("0x81", "rx")), 3)
         self.assertEqual(int(table.set("total", "packets")), 1)
+        multi = dict(row, endpoints={"0x81":row}, by_device={"1:7":{"0x81":row}, "2:7":{"0x81":dict(row, rx=8)}})
+        filtered = show_usb_stats(root, "multi.pcap", multi, "OK")
+        picker = filtered.master.nametowidget("actions.device")
+        picker.current(2)
+        picker.event_generate("<<ComboboxSelected>>")
+        root.update()
+        self.assertEqual(int(filtered.set("total", "rx")), 8)
         long_table = show_usb_stats(root, "sample.pcap", dict(row, endpoints={}), "0x81 rx 1 / 3 • " * 25)
         self.assertEqual(long_table.get_children(), ("total",))
 
@@ -153,3 +160,37 @@ class PcapValidationTests(unittest.TestCase):
             self.assertEqual([(r["endpoint"], r["rx"]) for r in records], [("TOTAL","5"),("0x81","5")])
             with self.assertRaises(ValueError):
                 network.export_usb(path.with_suffix(".pcap"), stats, "OK")
+
+    def test_same_endpoint_on_two_buses(self):
+        import csv
+        import json
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "mixed.pcap"
+            raw = network.pcap_header(249)
+            for bus, size in [(1, 2), (2, 5)]:
+                packet = bytearray(27 + size)
+                struct.pack_into("<H", packet, 0, 27)
+                struct.pack_into("<HHBBI", packet, 17, bus, 7, 129, 3, size)
+                raw += struct.pack("<IIII", 1, 0, len(packet), len(packet)) + packet
+            path.write_bytes(raw)
+            stats = network.usb_summary(path)
+            self.assertEqual(stats["endpoints"]["0x81"]["rx"], 7)
+            rows = stats["by_device"]
+            self.assertEqual(rows["1:7"]["0x81"]["rx"], 2)
+            self.assertEqual(rows["2:7"]["0x81"]["rx"], 5)
+            report = path.with_suffix(".json")
+            network.export_usb(report, stats, "OK")
+            self.assertIn("zgodne", network.audit_usb(path)[1])
+            target = path.with_suffix(".csv")
+            network.export_usb(target, stats, "OK")
+            with target.open(encoding="utf-8-sig", newline="") as stream:
+                data = list(csv.DictReader(stream, delimiter=";"))
+            self.assertEqual([(r["bus"], r["address"], r["rx"]) for r in data[1:]],
+                             [("1", "7", "2"), ("2", "7", "5")])
+            rows["1:7"], rows["2:7"] = rows["2:7"], rows["1:7"]
+            report.write_text(json.dumps(stats), encoding="utf8")
+            self.assertIn("1:7 0x81 rx 2 / 5", network.audit_usb(path)[1])
+            stats.pop("by_device")
+            stats["devices"] = ["3:7"]
+            report.write_text(json.dumps(stats), encoding="utf8")
+            self.assertIn("3:7 tylko w JSON", network.audit_usb(path)[1])
