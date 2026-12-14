@@ -161,3 +161,7 @@ Test zbudowanego EXE: `USB_Monitor.exe --test-artnet` (kod 0 po powodzeniu; bł�
 ## 1.7.3 — diagnostyka USBPcap
 
 Weryfikacja i analiza korzystają ze wspólnego czytnika PCAP. Raport JSON przy nagraniu USB zawiera statystyki per adres endpointu (np. 0x81), liczbę skróconych rekordów oraz błędnych zakończeń USB. Liczniki RX/TX obejmują zapisane bajty danych. W Pythonie można wybrać endpoint przez network.usb_summary(path, endpoint=0x81). Dane wielu urządzeń o tym samym adresie endpointu w importowanym pliku są sumowane.
+
+## 1.7.4 — porównanie nagrania z raportem
+
+W zakładce Sieć • PCAP • Ekrany kliknij „RX/TX pliku USB” i wybierz zakończone nagranie PCAP. Program odczyta plik JSON o takiej samej nazwie w tym samym folderze i pokaże różnice w kolejności PCAP / JSON. Sprawdza sumy RX, TX, liczbę rekordów i skróceń oraz liczbę błędów, jeśli raport ją zawiera. Porównanie dotyczy liczników zbiorczych. Tabela endpointów pochodzi z PCAP. Oryginały pozostają bez zmian.

@@ -335,3 +335,32 @@ def usbcap(item, path, stop, report):
                                         **stats), indent=2), encoding="utf8")
     return (f"{path.name} • {packets} rekordów USB • RX {rx} B • TX {tx} B"
             f" • skrócone {stats['truncated']} • błędy USB {stats['errors']}")
+
+
+def audit_usb(path):
+    """Read PCAP once and compare counters with an optional legacy or current sidecar."""
+    stats = usb_summary(path)
+    report = path.with_suffix(".json")
+    try:
+        with report.open("rb") as stream:
+            raw = stream.read(1048577)
+        if len(raw) > 1048576:
+            raise ValueError
+        saved = json.loads(raw.decode("utf-8-sig"))
+        if not isinstance(saved, dict):
+            raise ValueError
+        fields = ["packets", "rx", "tx", "truncated"]
+        if "errors" in saved:
+            fields.append("errors")
+        if any(type(saved.get(k)) is not int or saved[k] < 0 for k in fields):
+            raise ValueError
+    except FileNotFoundError:
+        return stats, "Brak raportu JSON obok nagrania."
+    except (ValueError, RecursionError):
+        return stats, "Niepoprawny raport JSON lub brak wymaganych liczników."
+    except OSError:
+        return stats, "Nie udało się odczytać raportu JSON."
+    differences = [f"{k} {stats[k]} / {saved[k]}" for k in fields if stats[k] != saved[k]]
+    if differences:
+        return stats, "Różnice (PCAP / JSON) • " + " • ".join(differences)
+    return stats, f"Liczniki zbiorcze PCAP i JSON zgodne ({len(fields)})."

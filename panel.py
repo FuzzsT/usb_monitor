@@ -170,7 +170,12 @@ class Panel:
         from pathlib import Path
         name = filedialog.askopenfilename(initialdir=self.folder,filetypes=[("USBPcap","*.pcap *.cap")])
         if name:
-            self.app.worker(lambda:network.analyze_usb(Path(name)),self.notify,self.notify)
+            path = Path(name)
+            def complete(result):
+                stats, comparison = result
+                self.notify(f"{path.name} • RX {stats['rx']} B • TX {stats['tx']} B • {comparison}")
+                show_usb_stats(self.page, path.name, stats, comparison)
+            self.app.worker(lambda: network.audit_usb(path), complete, self.notify)
 
     def find_usb(self, target=None):
         if self.usb_pending:
@@ -250,3 +255,29 @@ class Panel:
                 self.notify("Przywrócono i sprawdzono układ ekranów")
         except Exception as exc:
             self.notify(str(exc))
+
+
+def show_usb_stats(parent, filename, stats, comparison):
+    window = tk.Toplevel(parent)
+    window.title("USBPcap • " + filename)
+    window.columnconfigure(0, weight=1)
+    window.rowconfigure(1, weight=1)
+    ttk.Label(window, text=comparison, wraplength=600).grid(row=0, column=0, sticky="w", padx=12, pady=10)
+    columns = ("ep", "packets", "rx", "tx", "truncated", "errors")
+    table = ttk.Treeview(window, columns=columns, show="headings",
+                         height=min(16, 1 + len(stats["endpoints"])))
+    for key, title in zip(columns, ("Endpoint", "Rekordy", "RX (B)", "TX (B)", "Skrócone", "Błędy USB")):
+        table.heading(key, text=title)
+        table.column(key, width=108, anchor="e", minwidth=70)
+    scroll = ttk.Scrollbar(window, command=table.yview)
+    table.configure(yscrollcommand=scroll.set)
+    table.grid(row=1, column=0, sticky="nsew", padx=(12, 0))
+    scroll.grid(row=1, column=1, sticky="ns", padx=(0, 12))
+    def add(key, title, row):
+        table.insert("", "end", iid=key, values=[title] + [row[k] for k in columns[1:]])
+    add("total", "Łącznie", stats)
+    for ep, row in stats["endpoints"].items():
+        add(ep, ep, row)
+    ttk.Button(window, text="Zamknij", command=window.destroy).grid(row=2, column=0, sticky="e", pady=10)
+    window.bind("<Escape>", lambda event: window.destroy())
+    return table

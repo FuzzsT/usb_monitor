@@ -53,3 +53,34 @@ class PcapValidationTests(unittest.TestCase):
                 for reader in (network.verify, network.analyze_usb):
                     with self.assertRaises(ValueError):
                         reader(path)
+
+    def test_compare_legacy_json_without_overwriting_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "capture.pcap"
+            packet = bytearray(30)
+            struct.pack_into("<H", packet, 0, 27)
+            struct.pack_into("<BBI", packet, 21, 129, 3, 3)
+            path.write_bytes(network.pcap_header(249) + struct.pack("<IIII", 1, 0, 30, 30) + packet)
+            report = path.with_suffix(".json")
+            self.assertIn("Brak", network.audit_usb(path)[1])
+            source = '{"rx":3,"tx":0,"packets":1,"truncated":0}'
+            report.write_text(source, encoding="utf-8-sig")
+            stats, result = network.audit_usb(path)
+            self.assertIn("zgodne", result)
+            self.assertEqual(report.read_text(encoding="utf-8-sig"), source)
+            report.write_text(source.replace('"rx":3', '"rx":9'), encoding="utf8")
+            self.assertIn("rx", network.audit_usb(path)[1])
+            for bad in ("{}", "[]", "{", source.replace('"tx":0', '"tx":false')):
+                report.write_text(bad, encoding="utf8")
+                self.assertIn("Niepoprawny", network.audit_usb(path)[1])
+
+    def test_endpoint_window(self):
+        import tkinter as tk
+        from panel import show_usb_stats
+        root = tk.Tk()
+        self.addCleanup(root.destroy)
+        root.withdraw()
+        row = dict(rx=3, tx=0, packets=1, truncated=0, errors=0)
+        table = show_usb_stats(root, "sample.pcap", dict(row, endpoints={"0x81":row}), "OK")
+        self.assertEqual(int(table.set("0x81", "rx")), 3)
+        self.assertEqual(int(table.set("total", "packets")), 1)
