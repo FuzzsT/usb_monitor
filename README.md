@@ -157,3 +157,7 @@ Test zbudowanego EXE: `USB_Monitor.exe --test-artnet` (kod 0 po powodzeniu; bł�
 - Pakiety przenośne zawierają oba EXE i instrukcję. Test w terminalu: `USB_Emulator-x64.exe --self-test` (analogicznie dla x86). Kod 0 oznacza poprawny test lokalny, nie podłączenie fizycznego sprzętu.
 - x86 ma wyłączone OBS Virtual Camera z powodu braku oficjalnego win32 wheel pyvirtualcam 0.14.0; lokalny podgląd, zapis i odtwarzanie AVI pozostają dostępne. Wymaga odpowiedniego Npcap/sterowników. Aparat fizyczny i instalacja na natywnym Windows 32-bit wymagają osobnego testu.
 - Workflow publikuje prerelease z gałęzi rozwojowej po sukcesie obu architektur; stabilne wydanie publikuje tag `v<wersja>`. Przed scaleniem lub produkcyjnym wdrożeniem sprawdź sprzęt fizyczny.
+
+## 1.7.3 — diagnostyka USBPcap
+
+Weryfikacja i analiza korzystają ze wspólnego czytnika PCAP. Raport JSON przy nagraniu USB zawiera statystyki per adres endpointu (np. 0x81), liczbę skróconych rekordów oraz błędnych zakończeń USB. Liczniki RX/TX obejmują zapisane bajty danych. W Pythonie można wybrać endpoint przez network.usb_summary(path, endpoint=0x81). Dane wielu urządzeń o tym samym adresie endpointu w importowanym pliku są sumowane.

@@ -86,20 +86,36 @@ def pcap_header(link):
     return struct.pack("<IHHIIII", 0xa1b2c3d4, 2, 4, 0, 0, 262144, link)
 
 
-def verify(path):
-    count = truncated = 0
+def _record_lengths(block, snaplen):
+    if len(block) != 16:
+        raise ValueError("Niepełny nagłówek pakietu")
+    _, usec, size, original = struct.unpack("<IIII", block)
+    if usec >= 1000000 or size > min(original, snaplen, 16777216):
+        raise ValueError("Niepoprawne metadane rekordu PCAP")
+    return size, original
+
+
+def _records(path, links):
     with path.open("rb") as file:
         header = file.read(24)
-        if len(header)!=24 or header[:8]!=pcap_header(1)[:8] or struct.unpack_from("<I",header,20)[0] not in (1,249):
+        if len(header) != 24 or header[:8] != pcap_header(1)[:8]:
             raise ValueError("Niepoprawny nagłówek PCAP")
+        snaplen, link = struct.unpack_from("<II", header, 16)
+        if not snaplen or link not in links:
+            raise ValueError("Błędny snaplen lub nieobsługiwany typ PCAP")
         while block := file.read(16):
-            if len(block)!=16:
-                raise ValueError("Niepełny nagłówek pakietu")
-            sec, usec, size, original = struct.unpack("<IIII", block)
-            if usec >= 1000000 or size>16777216 or size>original or len(file.read(size))!=size:
-                raise ValueError("Niepełny lub błędny pakiet")
-            count += 1
-            truncated += size < original
+            size, original = _record_lengths(block, snaplen)
+            data = file.read(size)
+            if len(data) != size:
+                raise ValueError("Ucięty rekord PCAP")
+            yield data, size < original
+
+
+def verify(path):
+    count = truncated = 0
+    for _, short in _records(path, (1, 249)):
+        count += 1
+        truncated += short
     return count, truncated
 
 
@@ -220,26 +236,37 @@ def usb_counts(data):
     return (size,0) if incoming else (0,size)
 
 
-def analyze_usb(path):
-    rx = tx = packets = 0
-    with path.open("rb") as f:
-        header = f.read(24)
-        if len(header)!=24 or header[:8]!=pcap_header(249)[:8] or struct.unpack_from("<I",header,20)[0]!=249:
-            raise ValueError("Wybierz klasyczny PCAP USBPcap, typ 249.")
-        while block := f.read(16):
-            if len(block)!=16:
-                raise ValueError("Niepełny rekord")
-            sec, usec, size, original = struct.unpack("<IIII", block)
-            if usec >= 1000000 or size > 16777216 or size > original:
-                raise ValueError("Niepoprawne metadane rekordu PCAP")
-            data = f.read(size)
-            if len(data)!=size:
-                raise ValueError("Ucięty rekord")
-            r,t = usb_counts(data)
-            rx += r
-            tx += t
-            packets += 1
-    return f"{path.name} • {packets} rekordów • RX {rx} B • TX {tx} B"
+def _counters():
+    return dict(packets=0, rx=0, tx=0, truncated=0, errors=0)
+
+
+def usb_summary(path, endpoint=None):
+    """Count captured bytes and failed completion records by endpoint address."""
+    totals = _counters()
+    endpoints = {}
+    for data, short in _records(path, (249,)):
+        rx, tx = usb_counts(data)
+        ep = data[21]
+        if endpoint is not None and ep != endpoint:
+            continue
+        status = struct.unpack_from("<I", data, 10)[0]
+        failed = bool(data[16] & 1 and status & 0x80000000)
+        if ep not in endpoints:
+            endpoints[ep] = _counters()
+        for row in (totals, endpoints[ep]):
+            row["packets"] += 1
+            row["rx"] += rx
+            row["tx"] += tx
+            row["truncated"] += short
+            row["errors"] += failed
+    totals["endpoints"] = {f"0x{k:02X}": v for k, v in sorted(endpoints.items())}
+    return totals
+
+
+def analyze_usb(path, endpoint=None):
+    stats = usb_summary(path, endpoint)
+    return (f"{path.name} • {stats['packets']} rekordów • RX {stats['rx']} B • TX {stats['tx']} B"
+            f" • skrócone {stats['truncated']} • błędy USB {stats['errors']} • EP {len(stats['endpoints'])}")
 
 
 def usbcap(item, path, stop, report):
@@ -249,6 +276,7 @@ def usbcap(item, path, stop, report):
         raise ValueError("Zmienione urządzenia USB. Odśwież listę.")
     args = [usbtool(),"-d",hub,"--devices",str(address),"--snaplen","1048576","-o","-"]
     finished = threading.Event()
+    stopping = threading.Event()
     with path.with_suffix(".log").open("wb") as log, subprocess.Popen(
             args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log,
             creationflags=subprocess.CREATE_NO_WINDOW) as p:
@@ -256,6 +284,7 @@ def usbcap(item, path, stop, report):
             limit = time.monotonic()+1800
             while not finished.wait(.1):
                 if stop.is_set() or time.monotonic()>=limit:
+                    stopping.set()
                     p.kill()
                     break
         watcher = threading.Thread(target=watchdog,daemon=True)
@@ -267,27 +296,31 @@ def usbcap(item, path, stop, report):
             with path.open("xb") as file:
                 file.write(header)
                 last = time.monotonic()
-                rx = tx = 0
+                rx = tx = packets = 0
+                snaplen = struct.unpack_from('<I', header, 16)[0]
                 report(f"USB REC • {hub} • adres {address}")
                 while not stop.is_set() and file.tell()<1024**3:
                     block = p.stdout.read(16)
-                    if len(block)!=16:
+                    if len(block) != 16 and (stopping.is_set() or stop.is_set()):
                         break
-                    size = struct.unpack_from("<I",block,8)[0]
-                    if size>1048576:
-                        raise ValueError("Zbyt duży rekord USB")
+                    if not block:
+                        raise RuntimeError("USBPcap zakończył zapis. Sprawdź " + path.with_suffix(".log").name)
+                    size, _ = _record_lengths(block, min(snaplen, 1048576))
                     data = p.stdout.read(size)
-                    if len(data)!=size:
-                        break
+                    if len(data) != size:
+                        if stopping.is_set() or stop.is_set():
+                            break
+                        raise ValueError("Przerwano odczyt danych USBPcap")
                     usbpacket(block,data,address)
                     r,t = usb_counts(data)
                     rx += r
                     tx += t
+                    packets += 1
                     file.write(block)
                     file.write(data)
                     if time.monotonic()-last>1:
                         file.flush()
-                        report(f"USB REC • RX {rx} B • TX {tx} B • {file.tell()/1048576:.1f} MiB")
+                        report(f"USB REC • {packets} rekordów • RX {rx} B • TX {tx} B • {file.tell()/1048576:.1f} MiB")
                         last = time.monotonic()
         finally:
             finished.set()
@@ -295,9 +328,10 @@ def usbcap(item, path, stop, report):
             if p.poll() is None:
                 p.kill()
             p.wait()
-    count, short = verify(path)
-    path.with_suffix(".json").write_text(json.dumps(dict(hub=hub,address=address,label=label,rx=rx,tx=tx,
-                                        packets=count,truncated=short),indent=2),encoding="utf8")
-    if not count:
+    stats = usb_summary(path)
+    if not stats["packets"]:
         raise ValueError("Pusty PCAP. Sprawdź adres i ruch USB.")
-    return f"{path.name} • {count} rekordów USB • RX {rx} B • TX {tx} B • skrócone {short}"
+    path.with_suffix(".json").write_text(json.dumps(dict(hub=hub, address=address, label=label,
+                                        **stats), indent=2), encoding="utf8")
+    return (f"{path.name} • {packets} rekordów USB • RX {rx} B • TX {tx} B"
+            f" • skrócone {stats['truncated']} • błędy USB {stats['errors']}")
