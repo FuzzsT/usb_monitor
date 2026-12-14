@@ -57,7 +57,7 @@ class TestMonitor(unittest.TestCase):
             # The next GUI test runs a Tk event loop in the same thread.
             # Cancel this isolated root's pending timers before deleting their commands.
             for timer in root.tk.splitlist(root.tk.call("after", "info")):
-                root.after_cancel(timer)
+                root.tk.call("after", "cancel", timer)  # widgets own their Tcl commands
             self.assertFalse(root.tk.call("after", "info"))
             app.quit()
 
