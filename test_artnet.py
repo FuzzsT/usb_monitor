@@ -188,3 +188,7 @@ class StreamTests(unittest.TestCase):
         self.assertEqual(len(table.get_children()), 8)
         table.master.nametowidget("bar.only_stale").invoke()
         self.assertEqual(len(table.get_children()), 7)
+        table.replace_snapshot([rows[0], rows[-1]], 0)
+        self.assertEqual(len(table.get_children()), 1)
+        table.master.nametowidget("bar.only_stale").invoke()
+        self.assertEqual(len(table.get_children()), 2)

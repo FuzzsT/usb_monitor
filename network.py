@@ -245,7 +245,8 @@ def usb_summary(path, endpoint=None):
     totals = _counters()
     endpoints = {}
     pairs = {}
-    for data, short in _records(path, (249,)):
+    totals["failed_completions"] = []
+    for index, (data, short) in enumerate(_records(path, (249,)), 1):
         rx, tx = usb_counts(data)
         ep = data[21]
         if endpoint is not None and ep != endpoint:
@@ -258,6 +259,10 @@ def usb_summary(path, endpoint=None):
             pairs[pair] = _counters()
         status = struct.unpack_from("<I", data, 10)[0]
         failed = bool(data[16] & 1 and status & 0x80000000)
+        if failed and len(totals["failed_completions"]) < 256:
+            totals["failed_completions"].append(dict(
+                record=index, device=f"{device[0]}:{device[1]}",
+                endpoint=f"0x{ep:02X}", status=f"0x{status:08X}"))
         if ep not in endpoints:
             endpoints[ep] = _counters()
         for row in (totals, endpoints[ep], pairs[pair]):

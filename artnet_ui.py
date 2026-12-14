@@ -38,6 +38,7 @@ class ArtNet:
         audit_bar.pack(fill="x", pady=(0, 8))
         ttk.Button(audit_bar, text="Analizuj ZIP diagnostyczny", command=self.import_archive).pack(side="left", padx=3)
         ttk.Button(audit_bar, text="Porównaj raporty gniazd JSON", command=self.import_endpoints).pack(side="left", padx=3)
+        self.stream_table = None
         self.details_request = threading.Event()
         self.last_details = None
         self.details_button = ttk.Button(audit_bar, text="Strumienie DMX", command=self.details)
@@ -96,12 +97,19 @@ class ArtNet:
             self.app.note(error)
         self.app.worker(fn, done, failed)
 
+    def display_details(self):
+        if self.stream_table is None or not self.stream_table.winfo_exists():
+            self.stream_table = stream_window(self.app.root, *self.last_details, refresh=self.details)
+        else:
+            self.stream_table.replace_snapshot(*self.last_details)
+            self.stream_table.master.lift()
+
     def details(self):
         if self.signal is not None and not self.signal.is_set():
             self.details_button.configure(state="disabled")
             self.details_request.set()
         elif self.last_details is not None:
-            stream_window(self.app.root, *self.last_details)
+            self.display_details()
         else:
             self.result.set("Rozpocznij odbiór Art-Net, aby zobaczyć strumienie.")
 
@@ -109,6 +117,8 @@ class ArtNet:
         if self.signal is not None or self.probing:
             return
         host = self.host.get().strip()
+        if self.stream_table is not None and self.stream_table.winfo_exists():
+            self.stream_table.replace_snapshot([], 0)
         self.last_details = None
         self.details_request.clear()
         signal = self.signal = threading.Event()
@@ -133,9 +143,9 @@ class ArtNet:
     def update(self, data):
         if "rows" in data:
             self.last_details = (data["rows"], data["evicted"])
-            if data["requested"]:
+            if data["requested"] or (self.stream_table is not None and self.stream_table.winfo_exists()):
                 self.details_button.configure(state="normal")
-                stream_window(self.app.root, *self.last_details)
+                self.display_details()
         if self.signal is None or self.signal.is_set():
             return
         host, port = data["endpoint"]
@@ -190,7 +200,7 @@ class ArtNet:
         self.app.worker(artnet.selftest, finish, lambda error:finish("FAIL • " + error))
 
 
-def stream_window(parent, rows, evicted):
+def stream_window(parent, rows, evicted, refresh=None):
     from pathlib import Path
     win = tk.Toplevel(parent)
     win.title("ArtDMX • stan w chwili pomiaru")
@@ -220,12 +230,24 @@ def stream_window(parent, rows, evicted):
             table.insert("", "end", values=row)
         count.set(f"Widoczne {len(selected)} / {len(rows)} • poza historią {evicted}")
 
+    def replace_snapshot(new_rows, new_evicted):
+        nonlocal rows, evicted
+        top = table.yview()[0]
+        rows, evicted = new_rows, new_evicted
+        draw()
+        table.yview_moveto(top)
+
+    table.replace_snapshot = replace_snapshot
+    if refresh:
+        ttk.Button(bar, name="refresh", text="Odśwież", command=refresh).pack(side="left")
+
     def export():
+        selected = visible()
         target = filedialog.asksaveasfilename(parent=win, defaultextension=".csv",
             filetypes=[("CSV", "*.csv")], initialfile="ArtDMX.csv", confirmoverwrite=False)
         if target:
             try:
-                artnet.export_streams(Path(target), visible())
+                artnet.export_streams(Path(target), selected)
             except FileExistsError:
                 messagebox.showwarning("CSV", "Wybierz nową nazwę pliku.", parent=win)
             except OSError as error:

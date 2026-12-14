@@ -178,4 +178,8 @@ W zakładce Art-Net wybierz „Inicjuj odbiór”. WAITING oznacza oczekiwanie, 
 
 Strumień jest identyfikowany przez źródłowy IPv4 i Universe. Liczniki dotyczą ostatnich 4096 par. Widok wymienia do pięciu najdłużej nieaktywnych par. ArtPoll i ArtPollReply nie zmieniają wskazania ostatniego nadawcy DMX.
 
-Przycisk „Strumienie DMX” otwiera stan z chwili pomiaru lub z zakończenia odbioru. Otwórz ponownie, żeby pobrać świeże dane. Tabela zawiera IPv4, Universe, stan, liczbę ramek od dodania do historii, ostatnią liczbę kanałów i czas od ostatniej ramki w ms. Filtr „Tylko wygasłe” obejmuje także eksport CSV (UTF-8 BOM, średnik). Plik zawiera adresy IP, bez wartości kanałów. Eksport wymaga nowej nazwy pliku.
+Przycisk „Strumienie DMX” otwiera stan z chwili pomiaru lub z zakończenia odbioru. Kliknij „Odśwież”, żeby pobrać świeże dane. Tabela zawiera IPv4, Universe, stan, liczbę ramek od dodania do historii, ostatnią liczbę kanałów i czas od ostatniej ramki w ms. Filtr „Tylko wygasłe” obejmuje także eksport CSV (UTF-8 BOM, średnik). Plik zawiera adresy IP, bez wartości kanałów. Eksport wymaga nowej nazwy pliku.
+
+## 1.7.7 — odświeżanie i diagnostyka USB
+
+„Odśwież” zachowuje filtr w oknie strumieni. Po zatrzymaniu odbioru okno pokazuje ostatni pomiar. Eksport CSV zapisuje widok z chwili kliknięcia. Raport JSON USB zawiera w failed_completions do 256 pierwszych nieudanych zakończeń wraz z numerem rekordu (od 1), magistralą i adresem, endpointem i kodem USBD. Licznik errors obejmuje wszystkie takie zdarzenia, w tym anulowania.

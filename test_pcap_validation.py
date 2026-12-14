@@ -38,6 +38,8 @@ class PcapValidationTests(unittest.TestCase):
             stats = network.usb_summary(path)
             self.assertEqual((stats["rx"], stats["tx"]), (3, 4))
             self.assertEqual(stats["errors"], 1)
+            self.assertEqual(stats["failed_completions"], [
+                dict(record=3, device="0:0", endpoint="0x81", status="0xC0000001")])
             self.assertEqual(stats["endpoints"]["0x81"]["packets"], 2)
             self.assertEqual(network.usb_summary(path, endpoint=1)["rx"], 0)
             self.assertIn("skrócone 1", network.analyze_usb(path))
