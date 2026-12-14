@@ -37,7 +37,7 @@ def local_date(value):
 class App:
     def __init__(self, root):
         self.root = root
-        root.title("USB Monitor 1.7.4   /   Windows")
+        root.title("USB Monitor 1.7.5   /   Windows")
         root.geometry("1160x780")
         root.minsize(920, 660)
         SESSIONS.mkdir(parents=True, exist_ok=True)

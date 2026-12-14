@@ -244,11 +244,16 @@ def usb_summary(path, endpoint=None):
     """Count captured bytes and failed completion records by endpoint address."""
     totals = _counters()
     endpoints = {}
+    devices = set()
     for data, short in _records(path, (249,)):
         rx, tx = usb_counts(data)
         ep = data[21]
         if endpoint is not None and ep != endpoint:
             continue
+        device = struct.unpack_from("<HH", data, 17)
+        if len(devices) >= 4096 and device not in devices:
+            raise ValueError("Zbyt wiele adresów w nagraniu USB.")
+        devices.add(device)
         status = struct.unpack_from("<I", data, 10)[0]
         failed = bool(data[16] & 1 and status & 0x80000000)
         if ep not in endpoints:
@@ -259,6 +264,7 @@ def usb_summary(path, endpoint=None):
             row["tx"] += tx
             row["truncated"] += short
             row["errors"] += failed
+    totals["devices"] = [f"{bus}:{address}" for bus, address in sorted(devices)]
     totals["endpoints"] = {f"0x{k:02X}": v for k, v in sorted(endpoints.items())}
     return totals
 
@@ -346,7 +352,7 @@ def _compare_rows(actual, saved, fields, prefix=""):
     return [f"{prefix}{k} {actual[k]} / {saved[k]}" for k in fields if actual[k] != saved[k]]
 
 
-def audit_usb(path):
+def _audit_usb(path):
     """Read PCAP once and compare counters with an optional legacy or current sidecar."""
     stats = usb_summary(path)
     report = path.with_suffix(".json")
@@ -363,6 +369,14 @@ def audit_usb(path):
             fields.append("errors")
         _check_counts(saved, fields)
         differences = _compare_rows(stats, saved, fields)
+        if "address" in saved:
+            address = saved["address"]
+            if type(address) is not int or not 0 <= address <= 65535:
+                raise ValueError
+            observed = stats["devices"]
+            if len(observed) != 1 or observed[0].split(":")[1] != str(address):
+                actual_address = ", ".join(observed[:8]) or "brak"
+                differences.append(f"adres USB (magistrala:adres) {actual_address} / {address}")
         scope = "Liczniki zbiorcze"
         if "endpoints" in saved:
             rows = saved["endpoints"]
@@ -391,3 +405,31 @@ def audit_usb(path):
     if differences:
         return stats, "Różnice (PCAP / JSON) • " + " • ".join(differences)
     return stats, f"{scope} PCAP i JSON zgodne."
+
+
+def audit_usb(path):
+    stats, message = _audit_usb(path)
+    if len(stats["devices"]) > 1:
+        message = "Uwaga, sumy z wielu adresów USB • " + message
+    if not stats["packets"]:
+        message = "Puste nagranie USB • " + message
+    return stats, message
+
+
+def export_usb(path, stats, comparison):
+    """Export the computed summary to a new file without re-reading the capture."""
+    ext = path.suffix.lower()
+    if ext == ".json":
+        with path.open("x", encoding="utf8") as stream:
+            json.dump(dict(stats, comparison=comparison), stream, ensure_ascii=False, indent=2)
+    elif ext == ".csv":
+        import csv
+        fields = ("packets", "rx", "tx", "truncated", "errors")
+        with path.open("x", encoding="utf-8-sig", newline="") as stream:
+            writer = csv.writer(stream, delimiter=";")
+            writer.writerow(["endpoint", *fields])
+            writer.writerow(["TOTAL", *(stats[k] for k in fields)])
+            for ep, row in stats["endpoints"].items():
+                writer.writerow([ep, *(row[k] for k in fields)])
+    else:
+        raise ValueError("Wybierz rozszerzenie .json lub .csv.")

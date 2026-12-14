@@ -165,3 +165,9 @@ Weryfikacja i analiza korzystają ze wspólnego czytnika PCAP. Raport JSON przy 
 ## 1.7.4 — porównanie nagrania z raportem
 
 W zakładce Sieć • PCAP • Ekrany kliknij „RX/TX pliku USB” i wybierz zakończone nagranie PCAP. Program odczyta plik JSON o takiej samej nazwie w tym samym folderze i pokaże różnice w kolejności PCAP / JSON. Sprawdza sumy RX, TX, liczbę rekordów i skróceń oraz liczbę błędów, jeśli raport ją zawiera. Jeśli JSON zawiera sekcję endpoints, program sprawdza również pięć liczników każdego endpointu i wskazuje adresy obecne tylko w jednym pliku. Starsze raporty bez tej sekcji pozwalają sprawdzić tylko sumy. Tabela endpointów pochodzi z PCAP. Oryginały pozostają bez zmian.
+
+## 1.7.5 — eksport analizy USB
+
+W „RX/TX pliku USB” wybierz zakończone nagranie. Widok pokazuje pary magistrala:adres oraz ostrzeżenie o wielu adresach. Adres z raportu jest porównywany z numerem urządzenia w PCAP, jeśli JSON zawiera pole address. Ten numer może się zmienić po ponownym podłączeniu. Nie potwierdza tożsamości sprzętu.
+
+Eksport CSV zawiera sumy i liczniki endpointów (średnik, UTF-8 z BOM). Eksport JSON dodaje listę adresów i wynik porównania. Eksport pomija zawartość pakietów i wymaga nowej nazwy pliku. Dla wielu adresów w jednym nagraniu liczniki endpointów są sumowane.

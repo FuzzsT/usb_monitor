@@ -115,3 +115,41 @@ class PcapValidationTests(unittest.TestCase):
             for invalid in (None, [], {"0xZZ": saved["endpoints"]["0x83"]}, {"0x01": {}}):
                 saved["endpoints"] = invalid
                 self.assertIn("Niepoprawny", compare())
+
+    def test_device_address_mismatch_and_mixed_capture(self):
+        import json
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "devices.pcap"
+            raw = network.pcap_header(249)
+            for address in (7, 9):
+                packet = bytearray(27)
+                struct.pack_into("<H", packet, 0, 27)
+                struct.pack_into("<HHBBI", packet, 17, 1, address, 129, 3, 0)
+                raw += struct.pack("<IIII", 1, 0, 27, 27) + packet
+                path.write_bytes(raw)
+                saved = network.usb_summary(path)
+                saved["address"] = 8
+                path.with_suffix(".json").write_text(json.dumps(saved), encoding="utf8")
+                self.assertIn("adres USB", network.audit_usb(path)[1])
+            self.assertEqual(saved["devices"], ["1:7", "1:9"])
+            self.assertIn("wielu", network.audit_usb(path)[1])
+
+    def test_export_counters_only_and_refuse_overwrite(self):
+        import csv
+        import json
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "stats.json"
+            row = dict(rx=5, tx=0, packets=1, truncated=0, errors=0)
+            stats = dict(row, endpoints={"0x81":row}, devices=["1:7"])
+            network.export_usb(path, stats, "OK")
+            self.assertEqual(json.loads(path.read_text(encoding="utf8"))["endpoints"]["0x81"], row)
+            with self.assertRaises(FileExistsError):
+                network.export_usb(path, stats, "changed")
+            self.assertEqual(json.loads(path.read_text(encoding="utf8"))["comparison"], "OK")
+            target = path.with_suffix(".csv")
+            network.export_usb(target, stats, "OK")
+            with target.open(encoding="utf-8-sig", newline="") as stream:
+                records = list(csv.DictReader(stream, delimiter=";"))
+            self.assertEqual([(r["endpoint"], r["rx"]) for r in records], [("TOTAL","5"),("0x81","5")])
+            with self.assertRaises(ValueError):
+                network.export_usb(path.with_suffix(".pcap"), stats, "OK")

@@ -285,6 +285,31 @@ def show_usb_stats(parent, filename, stats, comparison):
     add("total", "Łącznie", stats)
     for ep, row in stats["endpoints"].items():
         add(ep, ep, row)
-    ttk.Button(window, text="Zamknij", command=window.destroy).grid(row=2, column=0, sticky="e", pady=10)
+    actions = ttk.Frame(window)
+    actions.grid(row=2, column=0, sticky="ew", padx=12, pady=10)
+    devices = stats.get("devices", [])
+    label = ", ".join(devices[:3]) + (" …" if len(devices) > 3 else "")
+    ttk.Label(actions, text="Magistrala:adres  " + (label or "—")).pack(side="left")
+
+    def export(ext):
+        from pathlib import Path
+        target = filedialog.asksaveasfilename(parent=window, defaultextension=ext,
+            initialfile=Path(filename).stem + "-audit" + ext,
+            filetypes=[(ext[1:].upper(), "*" + ext)], confirmoverwrite=False)
+        if not target:
+            return
+        try:
+            network.export_usb(Path(target), stats, comparison)
+        except FileExistsError:
+            messagebox.showwarning("Eksport", "Plik istnieje. Wybierz inną nazwę.", parent=window)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Eksport", str(exc), parent=window)
+        else:
+            messagebox.showinfo("Eksport", f"Zapisano {target}", parent=window)
+
+    ttk.Button(actions, text="Zamknij", command=window.destroy).pack(side="right")
+    for ext in (".csv", ".json"):
+        ttk.Button(actions, text="Eksport " + ext[1:].upper(),
+                   command=lambda suffix=ext: export(suffix)).pack(side="right", padx=4)
     window.bind("<Escape>", lambda event: window.destroy())
     return table
